@@ -87,7 +87,7 @@ impl SqliteAuditStore {
     /// Wraps an existing pool and creates the table if it is missing.
     pub async fn from_pool(pool: SqlitePool) -> Result<Self, AuditError> {
         let mut tx = pool.begin().await?;
-        for ddl in SCHEMA {
+        for &ddl in SCHEMA {
             sqlx::query(ddl).execute(&mut *tx).await?;
         }
         tx.commit().await?;
@@ -111,8 +111,6 @@ fn row_to_entry(row: &sqlx::sqlite::SqliteRow) -> Result<AuditEntry, AuditError>
     )
 }
 
-const SELECT: &str = "SELECT seq, time_ms, kind, payload, prev_hash, hash FROM sinew_audit_log";
-
 #[async_trait]
 impl AuditStore for SqliteAuditStore {
     async fn append(&self, entry: &AuditEntry) -> Result<(), AuditError> {
@@ -132,18 +130,24 @@ impl AuditStore for SqliteAuditStore {
     }
 
     async fn last(&self) -> Result<Option<AuditEntry>, AuditError> {
-        let row = sqlx::query(&format!("{SELECT} ORDER BY seq DESC LIMIT 1"))
-            .fetch_optional(&self.pool)
-            .await?;
+        let row = sqlx::query(
+            "SELECT seq, time_ms, kind, payload, prev_hash, hash
+             FROM sinew_audit_log ORDER BY seq DESC LIMIT 1",
+        )
+        .fetch_optional(&self.pool)
+        .await?;
         row.as_ref().map(row_to_entry).transpose()
     }
 
     async fn entries(&self, from: u64, limit: usize) -> Result<Vec<AuditEntry>, AuditError> {
-        let rows = sqlx::query(&format!("{SELECT} WHERE seq >= ? ORDER BY seq LIMIT ?"))
-            .bind(db::int(from)?)
-            .bind(i64::try_from(limit).unwrap_or(i64::MAX))
-            .fetch_all(&self.pool)
-            .await?;
+        let rows = sqlx::query(
+            "SELECT seq, time_ms, kind, payload, prev_hash, hash
+             FROM sinew_audit_log WHERE seq >= ? ORDER BY seq LIMIT ?",
+        )
+        .bind(db::int(from)?)
+        .bind(i64::try_from(limit).unwrap_or(i64::MAX))
+        .fetch_all(&self.pool)
+        .await?;
         rows.iter().map(row_to_entry).collect()
     }
 }
