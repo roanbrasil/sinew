@@ -32,7 +32,7 @@ sinew-trace = { path = "crates/sinew-trace", version = "0.1.0" }
 sinew-checkpoint = { path = "crates/sinew-checkpoint", version = "0.1.0", default-features = false }
 sinew-eval = { path = "crates/sinew-eval", version = "0.1.0" }
 axum = "0.8"
-jsonwebtoken = { version = "12.0", default-features = false }
+jsonwebtoken = { version = "12.0", default-features = false, features = ["rust_crypto"] }
 ring = "0.17"
 base64 = "0.23"
 futures = "0.3"

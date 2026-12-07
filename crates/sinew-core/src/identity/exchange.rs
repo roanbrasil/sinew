@@ -581,7 +581,7 @@ mod memory {
                 ));
             }
             let mut raw = [0u8; 24];
-            getrandom::getrandom(&mut raw).map_err(|e| IdentityError::Invalid(e.to_string()))?;
+            getrandom::fill(&mut raw).map_err(|e| IdentityError::Invalid(e.to_string()))?;
             let token = format!("obo-{}", super::super::keys::hex(&raw));
             let expires_in = self.ttl.as_secs();
             st.issued.insert(

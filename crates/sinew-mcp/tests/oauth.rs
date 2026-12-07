@@ -560,7 +560,8 @@ async fn validator_checks_signature_issuer_audience_and_times() {
     ));
     let mut h = Header::new(Algorithm::HS256);
     h.kid = Some("rsa-1".into());
-    let hmac = jsonwebtoken::encode(&h, &base, &EncodingKey::from_secret(b"guess")).unwrap();
+    let hmac =
+        jsonwebtoken::encode(&h, &base, &EncodingKey::from_secret(b"guess").unwrap()).unwrap();
     assert_eq!(err(hmac).await, TokenError::UnsupportedAlgorithm);
     // RS256 header naming the EC key: no compatible key.
     let wrong_family = forged(json!({"alg": "RS256", "kid": "ec-1"}), &base, "AAAA");

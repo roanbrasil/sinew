@@ -60,7 +60,7 @@ impl AuditSigner {
     /// A new random key from the operating system's generator.
     pub fn generate() -> Result<Self, AuditError> {
         let mut seed = [0u8; 32];
-        getrandom::getrandom(&mut seed).map_err(|e| AuditError::Invalid(e.to_string()))?;
+        getrandom::fill(&mut seed).map_err(|e| AuditError::Invalid(e.to_string()))?;
         Ok(Self::from_bytes(&seed))
     }
 
