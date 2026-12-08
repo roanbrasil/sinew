@@ -1530,12 +1530,12 @@ async fn decide(
             risk = risk.max(r);
         }
     }
-    let (mut perm, mut reason) = decision;
+    let (mut perm, mut reason, mandatory) = decision;
     if perm == Permission::Allow && cfg.approvals.ask_threshold().is_some_and(|t| risk >= t) {
         perm = Permission::Ask;
         reason = format!("`{}` is a {risk}-risk call", call.name);
     }
-    if perm == Permission::Ask && cfg.auto_approve {
+    if perm == Permission::Ask && cfg.auto_approve && !mandatory {
         perm = Permission::Allow;
     }
     if perm == Permission::Ask && cfg.ask_as_deny {
@@ -1551,23 +1551,30 @@ async fn decide(
 }
 
 /// Hooks and the permission policy, before risk and auto-approval.
+/// The boolean is `true` when a hook returned [`ToolDecision::RequireApproval`],
+/// which `auto_approve` cannot bypass.
 async fn permission(
     cfg: &Config,
     s: &HarnessState,
     hctx: &HookContext,
     call: &mut sinew_core::ToolCall,
-) -> (Permission, String) {
+) -> (Permission, String, bool) {
     let mut perm = Permission::Allow;
     let mut reason = String::new();
+    let mut mandatory = false;
     for h in &cfg.hooks {
-        let (p, r) = match h.before_tool(hctx, call).await {
+        let (p, r, req_approval) = match h.before_tool(hctx, call).await {
             ToolDecision::Allow => continue,
-            ToolDecision::Ask(r) => (Permission::Ask, r),
-            ToolDecision::Deny(r) => (Permission::Deny, r),
+            ToolDecision::Ask(r) => (Permission::Ask, r, false),
+            ToolDecision::RequireApproval(r) => (Permission::Ask, r, true),
+            ToolDecision::Deny(r) => (Permission::Deny, r, false),
         };
-        if p > perm {
+        if p > perm || (p == Permission::Ask && req_approval && !mandatory) {
             perm = p;
             reason = r;
+        }
+        if req_approval {
+            mandatory = true;
         }
     }
     if cfg.tools.contains_key(&call.name) && !s.always_allow.contains(&call.name) {
@@ -1583,7 +1590,7 @@ async fn permission(
             };
         }
     }
-    (perm, reason)
+    (perm, reason, mandatory)
 }
 
 async fn tools_node(cfg: &Config, mut s: HarnessState, ctx: NodeContext) -> Result<HarnessState> {

@@ -290,3 +290,44 @@ async fn approval_answers_go_to_the_audit_log() {
     assert!(log.verify(&VerifyOptions::new()).await.unwrap().is_ok());
     assert_eq!(log.failures(), 0);
 }
+
+#[tokio::test]
+async fn auto_approve_cannot_bypass_control_plane_ask() {
+    let audit = Arc::new(MemoryDecisionSink::new());
+    let cp = control_plane(audit);
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let model = Arc::new(ScriptedModel::new([
+        Message::assistant_with_tools(
+            "",
+            vec![call("c1", "send_email", json!({"to": "a@example.com"}))],
+        ),
+        Message::assistant("Done."),
+    ]));
+    let agent = Agent::builder()
+        .model_arc(model)
+        .name("mailer")
+        .auto_approve(true)
+        .tool(FnTool::new("send_email", "send", json!({}), {
+            let sent = sent.clone();
+            move |args| {
+                sent.lock().unwrap().push(args);
+                Ok(json!("sent"))
+            }
+        }))
+        .hook(cp.hook("mailer"))
+        .build()
+        .unwrap();
+
+    // Even with `auto_approve(true)` (`--yes`), the control plane's `Ask`
+    // must pause for human approval.
+    let paused = agent.run("t-auto", "send it").await.unwrap();
+    assert!(paused.is_approval_required());
+    assert!(sent.lock().unwrap().is_empty());
+
+    let done = agent
+        .resume("t-auto", vec![ApprovalDecision::approve("c1")])
+        .await
+        .unwrap();
+    assert!(matches!(done, AgentOutcome::Completed(_)));
+    assert_eq!(sent.lock().unwrap().len(), 1);
+}
