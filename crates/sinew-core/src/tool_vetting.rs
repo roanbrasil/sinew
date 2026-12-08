@@ -465,6 +465,7 @@ type Approver = Arc<dyn Fn(&ToolChange) -> bool + Send + Sync>;
 #[derive(Clone, Default)]
 pub struct ToolVetter {
     guardrails: Vec<Arc<dyn Guardrail>>,
+    async_guardrails: Vec<Arc<dyn crate::guardrails::AsyncGuardrail>>,
     on_suspicious: VetAction,
     on_change: VetAction,
     approve: Option<Approver>,
@@ -481,6 +482,14 @@ impl fmt::Debug for ToolVetter {
                 "guardrails",
                 &self
                     .guardrails
+                    .iter()
+                    .map(|g| g.name().to_string())
+                    .collect::<Vec<_>>(),
+            )
+            .field(
+                "async_guardrails",
+                &self
+                    .async_guardrails
                     .iter()
                     .map(|g| g.name().to_string())
                     .collect::<Vec<_>>(),
@@ -516,6 +525,29 @@ impl ToolVetter {
     /// Adds shared guardrails.
     pub fn guardrails(mut self, guardrails: impl IntoIterator<Item = Arc<dyn Guardrail>>) -> Self {
         self.guardrails.extend(guardrails);
+        self
+    }
+
+    /// Adds an async guardrail (such as [`LlmJudge`](crate::guardrails::LlmJudge))
+    /// run on every description at [`GuardrailStage::ToolDescription`].
+    ///
+    /// Async guardrails run only in [`vet_async`](Self::vet_async) and
+    /// [`vet_toolbox_async`](Self::vet_toolbox_async); synchronous
+    /// [`vet`](Self::vet) / [`vet_toolbox`](Self::vet_toolbox) skip them.
+    pub fn async_guardrail(
+        mut self,
+        guardrail: impl crate::guardrails::AsyncGuardrail + 'static,
+    ) -> Self {
+        self.async_guardrails.push(Arc::new(guardrail));
+        self
+    }
+
+    /// Adds shared async guardrails. See [`async_guardrail`](Self::async_guardrail).
+    pub fn async_guardrails(
+        mut self,
+        guardrails: impl IntoIterator<Item = Arc<dyn crate::guardrails::AsyncGuardrail>>,
+    ) -> Self {
+        self.async_guardrails.extend(guardrails);
         self
     }
 
@@ -616,90 +648,127 @@ impl ToolVetter {
         })
     }
 
-    fn vet_one(
+    /// Vets every tool of a [`ToolBox`], running both sync and async guardrails.
+    pub async fn vet_toolbox_async(&self, toolbox: &ToolBox) -> Result<VetReport> {
+        self.vet_async(toolbox.tools().cloned()).await
+    }
+
+    /// Async counterpart to [`vet`](Self::vet): runs allow-list, sync
+    /// guardrails, then async guardrails (e.g.
+    /// [`LlmJudge`](crate::guardrails::LlmJudge)), then pins.
+    pub async fn vet_async(
         &self,
-        tool: Arc<dyn Tool>,
-        pins: &mut ToolPins,
-        findings: &mut Vec<ToolFinding>,
-    ) -> Result<Option<Arc<dyn Tool>>> {
-        let spec = tool.spec();
-        let source = tool.source();
-        let finding = |kind: FindingKind, kept: bool| ToolFinding {
-            tool: spec.name.clone(),
-            source: source.clone(),
-            kind,
-            kept,
+        tools: impl IntoIterator<Item = Arc<dyn Tool>>,
+    ) -> Result<VetReport> {
+        let mut pins = match &self.lock_file {
+            Some(path) => ToolPins::load(path)?,
+            None => self.current_pins(),
         };
-
-        if let Some(reason) = self.not_allowed(&spec.name, source.as_ref()) {
-            findings.push(finding(FindingKind::NotAllowed { reason }, false));
-            return Ok(None);
-        }
-
-        // Description guardrails.
-        let mut shown = spec.clone();
-        let mut rewritten = false;
-        let mut keep = true;
-        for g in &self.guardrails {
-            let mut texts = vec![("description".to_string(), shown.description.clone())];
-            collect_descriptions(&shown.parameters, "parameters", &mut texts);
-            for (field, text) in texts {
-                match g.check(GuardrailStage::ToolDescription, &text) {
-                    GuardrailVerdict::Pass => {}
-                    GuardrailVerdict::Modify(new) => {
-                        set_text(&mut shown, &field, new);
-                        rewritten = true;
-                        findings.push(finding(
-                            FindingKind::Rewritten {
-                                guard: g.name().to_string(),
-                                field,
-                            },
-                            true,
-                        ));
-                    }
-                    GuardrailVerdict::Block(reason) => {
-                        if self.on_suspicious == VetAction::Fail {
-                            return Err(Error::Guardrail {
-                                guard: g.name().to_string(),
-                                stage: GuardrailStage::ToolDescription,
-                                reason: format!(
-                                    "tool `{}`{}: {field}: {reason}",
-                                    spec.name,
-                                    from(source.as_ref())
-                                ),
-                            });
-                        }
-                        let flag = self.on_suspicious == VetAction::Flag;
-                        keep &= flag;
-                        findings.push(finding(
-                            FindingKind::Suspicious {
-                                guard: g.name().to_string(),
-                                field,
-                                reason,
-                            },
-                            flag,
-                        ));
-                    }
-                }
+        let before = pins.clone();
+        let mut kept = Vec::new();
+        let mut findings = Vec::new();
+        for tool in tools {
+            if let Some(t) = self.vet_one_async(tool, &mut pins, &mut findings).await? {
+                kept.push(t);
             }
         }
-        if !keep {
-            // Mark earlier findings for this tool as dropped too.
-            for f in findings.iter_mut().filter(|f| f.tool == spec.name) {
+        if pins != before {
+            if let Some(path) = &self.lock_file {
+                pins.save(path)?;
+            }
+        }
+        *self.pins.lock().unwrap() = pins.clone();
+        Ok(VetReport {
+            tools: kept,
+            findings,
+            pins,
+        })
+    }
+
+    fn apply_verdict(
+        &self,
+        guard_name: &str,
+        field: String,
+        verdict: GuardrailVerdict,
+        state: &mut VetState<'_>,
+    ) -> Result<()> {
+        match verdict {
+            GuardrailVerdict::Pass => {}
+            GuardrailVerdict::Modify(new) => {
+                set_text(&mut state.shown, &field, new);
+                state.rewritten = true;
+                state.findings.push(ToolFinding {
+                    tool: state.spec.name.clone(),
+                    source: state.source.clone(),
+                    kind: FindingKind::Rewritten {
+                        guard: guard_name.to_string(),
+                        field,
+                    },
+                    kept: true,
+                });
+            }
+            GuardrailVerdict::Block(reason) => {
+                if self.on_suspicious == VetAction::Fail {
+                    return Err(Error::Guardrail {
+                        guard: guard_name.to_string(),
+                        stage: GuardrailStage::ToolDescription,
+                        reason: format!(
+                            "tool `{}`{}: {field}: {reason}",
+                            state.spec.name,
+                            from(state.source.as_ref())
+                        ),
+                    });
+                }
+                let flag = self.on_suspicious == VetAction::Flag;
+                state.keep &= flag;
+                state.findings.push(ToolFinding {
+                    tool: state.spec.name.clone(),
+                    source: state.source.clone(),
+                    kind: FindingKind::Suspicious {
+                        guard: guard_name.to_string(),
+                        field,
+                        reason,
+                    },
+                    kept: flag,
+                });
+            }
+        }
+        Ok(())
+    }
+
+    fn finish_vet(
+        &self,
+        tool: Arc<dyn Tool>,
+        state: VetState<'_>,
+        pins: &mut ToolPins,
+    ) -> Result<Option<Arc<dyn Tool>>> {
+        if !state.keep {
+            for f in state
+                .findings
+                .iter_mut()
+                .filter(|f| f.tool == state.spec.name)
+            {
                 f.kept = false;
             }
             return Ok(None);
         }
-
-        // Pins, on the definition as the source sent it.
-        if let Some(src) = &source {
-            match pins.check(&src.server, &spec) {
+        let spec = &state.spec;
+        let source = state.source.as_ref();
+        let findings = state.findings;
+        let finding = |kind: FindingKind, kept: bool| ToolFinding {
+            tool: spec.name.clone(),
+            source: source.cloned(),
+            kind,
+            kept,
+        };
+        if let Some(src) = source {
+            match pins.check(&src.server, spec) {
                 PinCheck::Unchanged => {}
                 PinCheck::New => {
-                    pins.pin(src, &spec);
+                    pins.pin(src, spec);
                     findings.push(finding(
                         FindingKind::Pinned {
-                            fingerprint: fingerprint(&spec),
+                            fingerprint: fingerprint(spec),
                         },
                         true,
                     ));
@@ -717,7 +786,7 @@ impl ToolVetter {
                     };
                     let approved = self.approve.as_ref().is_some_and(|f| f(&change));
                     if approved {
-                        pins.pin(src, &spec);
+                        pins.pin(src, spec);
                     } else if self.on_change == VetAction::Fail {
                         return Err(Error::Guardrail {
                             guard: PIN_GUARD.into(),
@@ -725,7 +794,7 @@ impl ToolVetter {
                             reason: format!(
                                 "tool `{}`{} changed since it was pinned (pinned {pinned}, now {current})",
                                 spec.name,
-                                from(source.as_ref())
+                                from(source)
                             ),
                         });
                     }
@@ -747,12 +816,82 @@ impl ToolVetter {
                 }
             }
         }
-
-        Ok(Some(if rewritten {
-            Arc::new(VettedTool { inner: tool, shown })
+        Ok(Some(if state.rewritten {
+            Arc::new(VettedTool {
+                inner: tool,
+                shown: state.shown,
+            })
         } else {
             tool
         }))
+    }
+
+    fn vet_one(
+        &self,
+        tool: Arc<dyn Tool>,
+        pins: &mut ToolPins,
+        findings: &mut Vec<ToolFinding>,
+    ) -> Result<Option<Arc<dyn Tool>>> {
+        let spec = tool.spec();
+        let source = tool.source();
+        if let Some(reason) = self.not_allowed(&spec.name, source.as_ref()) {
+            findings.push(ToolFinding {
+                tool: spec.name,
+                source,
+                kind: FindingKind::NotAllowed { reason },
+                kept: false,
+            });
+            return Ok(None);
+        }
+
+        let mut state = VetState::new(spec, source, findings);
+        for g in &self.guardrails {
+            let mut texts = vec![("description".to_string(), state.shown.description.clone())];
+            collect_descriptions(&state.shown.parameters, "parameters", &mut texts);
+            for (field, text) in texts {
+                let verdict = g.check(GuardrailStage::ToolDescription, &text);
+                self.apply_verdict(g.name(), field, verdict, &mut state)?;
+            }
+        }
+        self.finish_vet(tool, state, pins)
+    }
+
+    async fn vet_one_async(
+        &self,
+        tool: Arc<dyn Tool>,
+        pins: &mut ToolPins,
+        findings: &mut Vec<ToolFinding>,
+    ) -> Result<Option<Arc<dyn Tool>>> {
+        let spec = tool.spec();
+        let source = tool.source();
+        if let Some(reason) = self.not_allowed(&spec.name, source.as_ref()) {
+            findings.push(ToolFinding {
+                tool: spec.name,
+                source,
+                kind: FindingKind::NotAllowed { reason },
+                kept: false,
+            });
+            return Ok(None);
+        }
+
+        let mut state = VetState::new(spec, source, findings);
+        for g in &self.guardrails {
+            let mut texts = vec![("description".to_string(), state.shown.description.clone())];
+            collect_descriptions(&state.shown.parameters, "parameters", &mut texts);
+            for (field, text) in texts {
+                let verdict = g.check(GuardrailStage::ToolDescription, &text);
+                self.apply_verdict(g.name(), field, verdict, &mut state)?;
+            }
+        }
+        for g in &self.async_guardrails {
+            let mut texts = vec![("description".to_string(), state.shown.description.clone())];
+            collect_descriptions(&state.shown.parameters, "parameters", &mut texts);
+            for (field, text) in texts {
+                let verdict = g.check(GuardrailStage::ToolDescription, &text).await?;
+                self.apply_verdict(g.name(), field, verdict, &mut state)?;
+            }
+        }
+        self.finish_vet(tool, state, pins)
     }
 
     fn not_allowed(&self, name: &str, source: Option<&ToolSource>) -> Option<String> {
@@ -770,6 +909,29 @@ impl ToolVetter {
             }
         }
         None
+    }
+}
+
+struct VetState<'a> {
+    spec: ToolSpec,
+    source: Option<ToolSource>,
+    shown: ToolSpec,
+    rewritten: bool,
+    keep: bool,
+    findings: &'a mut Vec<ToolFinding>,
+}
+
+impl<'a> VetState<'a> {
+    fn new(spec: ToolSpec, source: Option<ToolSource>, findings: &'a mut Vec<ToolFinding>) -> Self {
+        let shown = spec.clone();
+        Self {
+            spec,
+            source,
+            shown,
+            rewritten: false,
+            keep: true,
+            findings,
+        }
     }
 }
 
