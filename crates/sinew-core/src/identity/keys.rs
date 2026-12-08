@@ -78,7 +78,7 @@ impl AgentKey {
     /// A new random key from the operating system's generator.
     pub fn generate() -> Result<Self, IdentityError> {
         let mut seed = [0u8; 32];
-        getrandom::getrandom(&mut seed).map_err(|e| IdentityError::Invalid(e.to_string()))?;
+        getrandom::fill(&mut seed).map_err(|e| IdentityError::Invalid(e.to_string()))?;
         Ok(Self::from_bytes(&seed))
     }
 
