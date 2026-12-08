@@ -32,6 +32,8 @@ pub const POLICY_ALLOWED: &str = "control-plane/allowed";
 pub const POLICY_BUDGET: &str = "control-plane/budget";
 /// Policy id of decisions made because the request is for another tenant.
 pub const POLICY_TENANT: &str = "control-plane/tenant";
+/// Policy id of decisions recorded when a human answers an approval request.
+pub const POLICY_APPROVAL: &str = "control-plane/approval";
 
 struct Inner {
     agents: RwLock<HashMap<String, AgentProfile>>,
@@ -497,6 +499,45 @@ impl ControlPlane {
         v.stop = true;
         self.emit(request, &v, tracer, parent);
         Some(reason)
+    }
+
+    /// Reports a human approval answer back to the control plane as a
+    /// [`DecisionEvent`] (sent to every [`DecisionSink`] and to the configured
+    /// [`Tracer`]), with `policy_id` [`POLICY_APPROVAL`].
+    ///
+    /// Approved answers emit [`Decision::Allow`]; denials or rejected
+    /// confirmations emit [`Decision::Deny`] with `reason` (or `"denied by reviewer"`).
+    /// Approval details (`approved`, optional `approver` and `reason`) are
+    /// attached under `request.metadata["approval"]`.
+    pub fn record_approval(
+        &self,
+        mut req: Request,
+        approved: bool,
+        approver: Option<&str>,
+        reason: Option<&str>,
+    ) -> Verdict {
+        fill_from_context(&mut req);
+        let mut info = serde_json::Map::new();
+        info.insert("approved".into(), serde_json::json!(approved));
+        if let Some(a) = approver.filter(|s| !s.is_empty()) {
+            info.insert("approver".into(), serde_json::json!(a));
+        }
+        if let Some(r) = reason.filter(|s| !s.is_empty()) {
+            info.insert("reason".into(), serde_json::json!(r));
+        }
+        req = req.meta("approval", serde_json::Value::Object(info));
+        let decision = if approved {
+            Decision::Allow
+        } else {
+            Decision::deny(
+                reason
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("denied by reviewer"),
+            )
+        };
+        let v = Verdict::new(decision, Some(POLICY_APPROVAL.into()));
+        self.emit(&req, &v, None, None);
+        v
     }
 
     fn control(&self, action: ControlAction, target: &str, reason: Option<String>) {

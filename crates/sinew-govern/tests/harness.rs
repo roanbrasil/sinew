@@ -110,8 +110,13 @@ async fn ask_maps_to_harness_approvals_and_deny_to_permission_errors() {
         ]
     );
     let decisions = audit.decisions();
-    assert_eq!(decisions.len(), 3);
+    // 3 initial policy checks (Ask, Deny, Redact) + 1 human approval answer.
+    assert_eq!(decisions.len(), 4);
     assert_eq!(decisions[2].request.arguments["token"], "[REDACTED]");
+    assert_eq!(
+        decisions[3].verdict.policy_id.as_deref(),
+        Some(sinew_govern::POLICY_APPROVAL)
+    );
     assert!(decisions
         .iter()
         .all(|d| d.request.thread_id.as_deref() == Some("t")));
@@ -330,4 +335,75 @@ async fn auto_approve_cannot_bypass_control_plane_ask() {
         .unwrap();
     assert!(matches!(done, AgentOutcome::Completed(_)));
     assert_eq!(sent.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn approval_answers_are_reported_to_control_plane_as_decision_events() {
+    use sinew_govern::{Decision, POLICY_APPROVAL};
+
+    let audit = Arc::new(MemoryDecisionSink::new());
+    let cp = control_plane(audit.clone());
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let model = Arc::new(ScriptedModel::new([
+        Message::assistant_with_tools(
+            "",
+            vec![call("e1", "send_email", json!({"to": "a@example.com"}))],
+        ),
+        Message::assistant_with_tools(
+            "",
+            vec![call("e2", "send_email", json!({"to": "b@example.com"}))],
+        ),
+        Message::assistant("Done."),
+    ]));
+    let agent = build_agent(model, &cp, sent);
+
+    assert!(agent
+        .run("t-events", "mail both")
+        .await
+        .unwrap()
+        .is_approval_required());
+    assert!(agent
+        .resume(
+            "t-events",
+            vec![ApprovalDecision::approve("e1").approver("ana")],
+        )
+        .await
+        .unwrap()
+        .is_approval_required());
+    agent
+        .resume(
+            "t-events",
+            vec![ApprovalDecision::deny("e2", "wrong recipient").approver("bo")],
+        )
+        .await
+        .unwrap();
+
+    let approval_events: Vec<_> = audit
+        .decisions()
+        .into_iter()
+        .filter(|e| e.verdict.policy_id.as_deref() == Some(POLICY_APPROVAL))
+        .collect();
+    assert_eq!(approval_events.len(), 2);
+    assert_eq!(approval_events[0].verdict.decision, Decision::Allow);
+    assert_eq!(approval_events[0].request.target(), "send_email");
+    assert_eq!(
+        approval_events[0].request.metadata["approval"]["approver"],
+        "ana"
+    );
+    assert_eq!(
+        approval_events[0].request.metadata["approval"]["approved"],
+        true
+    );
+    assert!(matches!(
+        &approval_events[1].verdict.decision,
+        Decision::Deny { reason } if reason == "wrong recipient"
+    ));
+    assert_eq!(
+        approval_events[1].request.metadata["approval"]["approver"],
+        "bo"
+    );
+    assert_eq!(
+        approval_events[1].request.metadata["approval"]["approved"],
+        false
+    );
 }

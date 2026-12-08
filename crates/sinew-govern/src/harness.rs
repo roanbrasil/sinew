@@ -204,13 +204,37 @@ impl Hook for GovernHook {
         self.risk_for(&call.name)
     }
 
-    #[cfg(feature = "audit")]
     async fn on_approval(&self, ctx: &HookContext, record: &sinew_harness::ApprovalRecord) {
-        let Some(log) = &self.audit else {
-            return;
+        use sinew_harness::ApprovalOutcome;
+        let approvers = record
+            .decision
+            .as_ref()
+            .map(|d| d.approvers.join(", "))
+            .unwrap_or_default();
+        let reason = match &record.outcome {
+            ApprovalOutcome::Rejected { reason } => Some(reason.as_str()),
+            _ => record.decision.as_ref().and_then(|d| d.reason.as_deref()),
         };
-        if let Err(e) = log.record_approval(&self.approval(ctx, record)).await {
-            log.fail(format!("approval: {e}"));
+        let approved = matches!(record.outcome, ApprovalOutcome::Approved);
+        let req = self.request(
+            ctx,
+            Request::tool(
+                "",
+                record.request.tool.clone(),
+                record.request.arguments.clone(),
+            ),
+        );
+        self.cp.record_approval(
+            req,
+            approved,
+            (!approvers.is_empty()).then_some(approvers.as_str()),
+            reason,
+        );
+        #[cfg(feature = "audit")]
+        if let Some(log) = &self.audit {
+            if let Err(e) = log.record_approval(&self.approval(ctx, record)).await {
+                log.fail(format!("approval: {e}"));
+            }
         }
     }
 
