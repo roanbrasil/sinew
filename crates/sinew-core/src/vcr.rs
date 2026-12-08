@@ -526,6 +526,14 @@ impl Tool for VcrTool {
         self.inner.spec()
     }
 
+    fn side_effects(&self) -> bool {
+        self.inner.side_effects()
+    }
+
+    fn source(&self) -> Option<crate::ToolSource> {
+        self.inner.source()
+    }
+
     async fn call(&self, arguments: Value) -> Result<Value> {
         let name = self.inner.spec().name;
         match self.vcr.mode() {
@@ -578,5 +586,49 @@ impl Tool for VcrTool {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ToolSource;
+
+    struct SourcedTool;
+
+    #[async_trait]
+    impl Tool for SourcedTool {
+        fn spec(&self) -> ToolSpec {
+            ToolSpec {
+                name: "post".into(),
+                description: "posts an item".into(),
+                parameters: serde_json::json!({}),
+            }
+        }
+
+        fn side_effects(&self) -> bool {
+            true
+        }
+
+        fn source(&self) -> Option<ToolSource> {
+            Some(ToolSource::new("social-mcp", "1.0"))
+        }
+
+        async fn call(&self, _: Value) -> Result<Value> {
+            Ok(Value::Null)
+        }
+    }
+
+    #[test]
+    fn vcr_tool_forwards_side_effects_and_source() {
+        let dir = tempfile::tempdir().unwrap();
+        let vcr = Vcr::record(dir.path().join("c.json"));
+        let tb = vcr.toolbox(&ToolBox::new().with(SourcedTool));
+        let tool = tb.get("post").unwrap();
+        assert!(tool.side_effects());
+        assert_eq!(
+            tool.source().map(|s| s.server),
+            Some("social-mcp".to_string())
+        );
     }
 }
