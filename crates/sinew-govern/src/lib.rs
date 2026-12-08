@@ -99,8 +99,8 @@ pub use audit::{AuditLog, AuditSigner};
 pub use cedar::CedarPolicy;
 pub use condition::{Condition, Op};
 pub use control::{
-    ControlPlane, ControlPlaneBuilder, POLICY_ALLOWED, POLICY_BUDGET, POLICY_KILL_SWITCH,
-    POLICY_QUARANTINE, POLICY_REGISTRY, POLICY_TENANT,
+    ControlPlane, ControlPlaneBuilder, POLICY_ALLOWED, POLICY_APPROVAL, POLICY_BUDGET,
+    POLICY_KILL_SWITCH, POLICY_QUARANTINE, POLICY_REGISTRY, POLICY_TENANT,
 };
 pub use decision::{redact_fields, Decision, PolicyMatch, Verdict, REDACTED};
 pub use error::{GovernError, Result};
