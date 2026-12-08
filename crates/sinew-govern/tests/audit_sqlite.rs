@@ -43,7 +43,7 @@ async fn filled(url: &str) -> (Arc<SqliteAuditStore>, AuditLog) {
     (store, log)
 }
 
-async fn exec(store: &SqliteAuditStore, sql: &str) {
+async fn exec(store: &SqliteAuditStore, sql: &'static str) {
     sqlx::query(sql).execute(store.pool()).await.unwrap();
 }
 
