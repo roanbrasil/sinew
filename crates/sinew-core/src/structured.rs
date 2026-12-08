@@ -198,7 +198,9 @@ impl StructuredOutput {
 
     fn parse<T: DeserializeOwned>(&self, raw: &str) -> std::result::Result<T, String> {
         let text = extract_json(raw).ok_or_else(|| "no JSON value found".to_string())?;
-        let value: Value = serde_json::from_str(text).map_err(|e| format!("invalid JSON: {e}"))?;
+        let mut value: Value =
+            serde_json::from_str(text).map_err(|e| format!("invalid JSON: {e}"))?;
+        decode_stringified(&self.schema, &mut value);
         validate(&self.schema, &value, "$")?;
         serde_json::from_value(value).map_err(|e| format!("does not fit the expected type: {e}"))
     }
@@ -235,22 +237,65 @@ pub(crate) fn extract_json(raw: &str) -> Option<&str> {
     (end > start).then(|| &s[start..=end])
 }
 
+/// Decodes string-encoded JSON arrays or objects when the schema expects an
+/// array or object (and not a string). Some models emit nested tool arguments
+/// as JSON strings; decoding them before validation lets the reply succeed
+/// without wasting a retry.
+fn decode_stringified(schema: &Value, value: &mut Value) {
+    if let Value::String(s) = value {
+        let types = expected_types(schema);
+        let allows_string = types.contains(&"string");
+        let expects_array =
+            types.contains(&"array") || (types.is_empty() && schema.get("items").is_some());
+        let expects_object =
+            types.contains(&"object") || (types.is_empty() && schema.get("properties").is_some());
+        if !allows_string && (expects_array || expects_object) {
+            if let Ok(parsed) = serde_json::from_str::<Value>(s.trim()) {
+                if (expects_array && parsed.is_array()) || (expects_object && parsed.is_object()) {
+                    *value = parsed;
+                }
+            }
+        }
+    }
+    match value {
+        Value::Object(obj) => {
+            let props = schema.get("properties").and_then(Value::as_object);
+            let extra = schema.get("additionalProperties").filter(|v| v.is_object());
+            for (k, v) in obj.iter_mut() {
+                if let Some(sub) = props.and_then(|p| p.get(k)).or(extra) {
+                    decode_stringified(sub, v);
+                }
+            }
+        }
+        Value::Array(items) => {
+            if let Some(sub) = schema.get("items") {
+                for item in items.iter_mut() {
+                    decode_stringified(sub, item);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn expected_types(schema: &Value) -> Vec<&str> {
+    match schema.get("type") {
+        Some(Value::String(t)) => vec![t.as_str()],
+        Some(Value::Array(ts)) => ts.iter().filter_map(Value::as_str).collect(),
+        _ => vec![],
+    }
+}
+
 /// Checks the common JSON Schema keywords: `type`, `required`, `properties`,
 /// `items`, `enum` and `additionalProperties: false`. Unknown keywords are
 /// ignored; serde does the final, exact check against the Rust type.
 pub fn validate(schema: &Value, value: &Value, path: &str) -> std::result::Result<(), String> {
-    if let Some(ty) = schema.get("type") {
-        let types: Vec<&str> = match ty {
-            Value::String(t) => vec![t.as_str()],
-            Value::Array(ts) => ts.iter().filter_map(Value::as_str).collect(),
-            _ => vec![],
-        };
-        if !types.is_empty() && !types.iter().any(|t| type_matches(t, value)) {
-            return Err(format!(
-                "{path} should be {}, got {value}",
-                types.join(" or ")
-            ));
-        }
+    let types = expected_types(schema);
+    if !types.is_empty() && !types.iter().any(|t| type_matches(t, value)) {
+        return Err(format!(
+            "{path} should be {}, got {value}",
+            types.join(" or ")
+        ));
     }
     if let Some(options) = schema.get("enum").and_then(Value::as_array) {
         if !options.contains(value) {
@@ -447,5 +492,112 @@ mod tests {
         assert!(validate(&s, &json!({"x": 1}), "$")
             .unwrap_err()
             .contains("unexpected"));
+    }
+
+    #[tokio::test]
+    async fn decodes_string_encoded_arrays_and_objects_when_schema_expects_them() {
+        #[derive(Debug, Deserialize, PartialEq)]
+        struct Envelope {
+            items: Vec<Person>,
+            meta: Meta,
+            raw_note: String,
+        }
+        #[derive(Debug, Deserialize, PartialEq)]
+        struct Meta {
+            tags: Vec<String>,
+        }
+        let s = json!({
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {"name": {"type": "string"}, "age": {"type": "integer"}},
+                        "required": ["name", "age"]
+                    }
+                },
+                "meta": {
+                    "type": "object",
+                    "properties": {
+                        "tags": {"type": "array", "items": {"type": "string"}}
+                    },
+                    "required": ["tags"]
+                },
+                "raw_note": {"type": "string"}
+            },
+            "required": ["items", "meta", "raw_note"]
+        });
+        // Model encodes `items` and `meta` (and `tags` inside `meta`) as JSON
+        // strings, while `raw_note` is a legitimate string that happens to
+        // look like a JSON array.
+        let model = ScriptedModel::new([Message::assistant_with_tools(
+            "",
+            vec![ToolCall {
+                id: "c1".into(),
+                name: "envelope".into(),
+                arguments: json!({
+                    "items": "[{\"name\": \"Ada\", \"age\": 36}]",
+                    "meta": "{\"tags\": \"[\\\"math\\\", \\\"code\\\"]\"}",
+                    "raw_note": "[1, 2, 3]"
+                }),
+            }],
+        )]);
+        let out: Envelope = StructuredOutput::new("envelope", s)
+            .generate(&model, ChatRequest::new(vec![Message::user("go")]))
+            .await
+            .unwrap();
+        assert_eq!(
+            out,
+            Envelope {
+                items: vec![Person {
+                    name: "Ada".into(),
+                    age: 36,
+                }],
+                meta: Meta {
+                    tags: vec!["math".into(), "code".into()],
+                },
+                raw_note: "[1, 2, 3]".into(),
+            }
+        );
+        // Succeeded on the first attempt without needing a retry.
+        assert_eq!(model.requests().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn invalid_string_encoded_array_still_triggers_corrective_retry() {
+        #[derive(Debug, Deserialize, PartialEq)]
+        struct List {
+            items: Vec<String>,
+        }
+        let s = json!({
+            "type": "object",
+            "properties": {"items": {"type": "array", "items": {"type": "string"}}},
+            "required": ["items"]
+        });
+        let model = ScriptedModel::new([
+            Message::assistant_with_tools(
+                "",
+                vec![ToolCall {
+                    id: "c1".into(),
+                    name: "list".into(),
+                    arguments: json!({"items": "not valid json"}),
+                }],
+            ),
+            Message::assistant_with_tools(
+                "",
+                vec![ToolCall {
+                    id: "c2".into(),
+                    name: "list".into(),
+                    arguments: json!({"items": ["ok"]}),
+                }],
+            ),
+        ]);
+        let out: List = StructuredOutput::new("list", s)
+            .generate(&model, ChatRequest::new(vec![Message::user("go")]))
+            .await
+            .unwrap();
+        assert_eq!(out.items, vec!["ok".to_string()]);
+        assert_eq!(model.requests().len(), 2);
     }
 }

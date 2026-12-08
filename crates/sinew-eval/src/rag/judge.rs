@@ -63,10 +63,9 @@ fn cut(s: &str, n: usize) -> String {
     }
 }
 
-/// One structured call at temperature 0. A reply that fails the schema only
-/// because a nested array or object arrived as a JSON-encoded string (some
-/// local models do this in tool mode) is decoded leniently; any other
-/// invalid reply gets one corrective retry.
+/// One structured call at temperature 0. `StructuredOutput` decodes
+/// string-encoded arrays/objects when the schema expects them and performs
+/// one corrective retry on invalid replies.
 pub(crate) async fn ask<T: DeserializeOwned>(
     model: &dyn ChatModel,
     mode: StructuredMode,
@@ -77,45 +76,11 @@ pub(crate) async fn ask<T: DeserializeOwned>(
 ) -> Result<T, String> {
     let req =
         ChatRequest::new(vec![Message::system(system), Message::user(user)]).with_temperature(0.0);
-    let so = StructuredOutput::new(name, schema).with_mode(mode);
-    let rescue = |r: sinew_core::Result<T>| match r {
-        Ok(v) => Ok(v),
-        Err(sinew_core::Error::Structured { message, raw }) => {
-            lenient(&raw).ok_or_else(|| sinew_core::Error::Structured { message, raw }.to_string())
-        }
-        Err(e) => Err(e.to_string()),
-    };
-    match so
-        .clone()
-        .with_retries(0)
-        .generate::<T, _>(model, req.clone())
+    StructuredOutput::new(name, schema)
+        .with_mode(mode)
+        .generate::<T, _>(model, req)
         .await
-    {
-        Err(sinew_core::Error::Structured { raw, .. }) if lenient::<T>(&raw).is_none() => {
-            rescue(so.generate::<T, _>(model, req).await)
-        }
-        first => rescue(first),
-    }
-}
-
-/// Parses `raw` after decoding top-level string fields that hold a JSON
-/// array or object.
-fn lenient<T: DeserializeOwned>(raw: &str) -> Option<T> {
-    let start = raw.find('{')?;
-    let end = raw.rfind('}')?;
-    let mut v: Value = serde_json::from_str(raw.get(start..=end)?).ok()?;
-    if let Value::Object(o) = &mut v {
-        for field in o.values_mut() {
-            if let Value::String(s) = field {
-                if let Ok(inner @ (Value::Array(_) | Value::Object(_))) =
-                    serde_json::from_str::<Value>(s.trim())
-                {
-                    *field = inner;
-                }
-            }
-        }
-    }
-    serde_json::from_value(v).ok()
+        .map_err(|e| e.to_string())
 }
 
 fn verdicts_schema(field: &str, description: &str) -> Value {

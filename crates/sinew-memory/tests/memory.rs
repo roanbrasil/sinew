@@ -473,3 +473,23 @@ async fn react_agent_with_checkpointer_and_tools_recalls_once_per_turn() {
     assert_eq!(reqs.len(), 3);
     assert!(agent.flush().await.is_empty());
 }
+
+#[tokio::test]
+async fn remember_accepts_memories_array_sent_as_json_string() {
+    let encoded = serde_json::to_string(&json!([
+        {"content": "The user prefers dark mode.", "kind": "preference"}
+    ]))
+    .unwrap();
+    let model = Arc::new(ScriptedModel::new([call(
+        "save_memories",
+        json!({"memories": encoded}),
+    )]));
+    let memory = manager(model.clone());
+    let report = memory
+        .remember("ana", &[Message::user("I prefer dark mode.")], None)
+        .await
+        .unwrap();
+    assert_eq!(report.added.len(), 1);
+    assert_eq!(report.added[0].content, "The user prefers dark mode.");
+    assert_eq!(model.requests().len(), 1);
+}
