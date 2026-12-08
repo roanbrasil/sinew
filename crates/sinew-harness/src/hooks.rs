@@ -39,7 +39,13 @@ pub enum StepPhase {
 pub enum ToolDecision {
     Allow,
     /// Pause the run for human approval (see [`Agent::resume`](crate::Agent::resume)).
+    /// Bypassed when [`AgentBuilder::auto_approve`](crate::AgentBuilder::auto_approve) is enabled.
     Ask(String),
+    /// Pause the run for mandatory human approval (for example from a
+    /// governance policy): unlike [`Ask`](Self::Ask), `auto_approve` / `--yes`
+    /// cannot bypass it. Inside a subagent (where no human can answer), it
+    /// becomes a denial.
+    RequireApproval(String),
     /// Do not run the tool; the model sees `error: permission denied: <reason>`.
     Deny(String),
 }

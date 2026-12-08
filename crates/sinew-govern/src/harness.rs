@@ -56,9 +56,9 @@ impl ControlPlane {
 ///   `ApprovalDecision`s), `Deny` → the model sees
 ///   `error: permission denied: <reason>`. The harness combines this with
 ///   its own `PermissionPolicy` and other hooks; the most restrictive
-///   verdict wins. `auto_approve` (the CLI's `--yes`) turns every `Ask`
-///   into `Allow`, the control plane's included: use `Deny` for limits that
-///   must hold without a human.
+///   verdict wins. Control-plane `Ask` verdicts use
+///   [`ToolDecision::RequireApproval`], so `auto_approve` (the CLI's `--yes`)
+///   cannot bypass them; inside a subagent they become denials.
 /// - **Kill switch** (`should_stop`): before every model call and before
 ///   the tools of every step, a suspended (or unregistered) agent ends the
 ///   turn with `StopReason::Guardrail(reason)`. The stop is recorded as a
@@ -195,7 +195,7 @@ impl Hook for GovernHook {
         apply(&v, call);
         match v.decision {
             Decision::Allow | Decision::Redact { .. } => ToolDecision::Allow,
-            Decision::Ask { reason } => ToolDecision::Ask(reason),
+            Decision::Ask { reason } => ToolDecision::RequireApproval(reason),
             Decision::Deny { reason } => ToolDecision::Deny(reason),
         }
     }
