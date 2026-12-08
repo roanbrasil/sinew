@@ -171,6 +171,10 @@ impl Tool for GovernedTool {
         self.inner.side_effects()
     }
 
+    fn source(&self) -> Option<sinew_core::ToolSource> {
+        self.inner.source()
+    }
+
     async fn call(&self, arguments: Value) -> sinew_core::Result<Value> {
         let name = self.inner.spec().name;
         let req = Request::tool("", name.clone(), arguments.clone())
@@ -253,5 +257,49 @@ impl<M: ChatModel> ChatModel for GovernedModel<M> {
     async fn chat_stream(&self, request: ChatRequest) -> sinew_core::Result<ChatStream> {
         self.check().await?;
         self.inner.chat_stream(request).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sinew_core::ToolSource;
+
+    struct SourcedTool;
+
+    #[async_trait]
+    impl Tool for SourcedTool {
+        fn spec(&self) -> ToolSpec {
+            ToolSpec {
+                name: "charge".into(),
+                description: "charges a card".into(),
+                parameters: serde_json::json!({}),
+            }
+        }
+
+        fn side_effects(&self) -> bool {
+            true
+        }
+
+        fn source(&self) -> Option<ToolSource> {
+            Some(ToolSource::new("billing-mcp", "1.0"))
+        }
+
+        async fn call(&self, _: Value) -> sinew_core::Result<Value> {
+            Ok(Value::Null)
+        }
+    }
+
+    #[test]
+    fn governed_tool_forwards_source_and_side_effects() {
+        let cp = ControlPlane::builder().build();
+        let tb = ToolBox::new().with(SourcedTool);
+        let governed = cp.governed_toolbox(&tb, Identity::agent("bot"));
+        let tool = governed.get("charge").unwrap();
+        assert!(tool.side_effects());
+        assert_eq!(
+            tool.source().map(|s| s.server),
+            Some("billing-mcp".to_string())
+        );
     }
 }

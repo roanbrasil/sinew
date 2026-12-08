@@ -105,6 +105,7 @@ pub use guarded::{GuardReport, GuardStep, Guarded, StreamGuardMode};
 pub use judge::{JudgeVerdict, LlmJudge};
 
 /// Where a guardrail runs.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GuardrailStage {

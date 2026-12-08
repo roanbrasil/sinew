@@ -107,6 +107,12 @@ impl Tool for ToolBoxEntry {
             .await
     }
 
+    fn side_effects(&self) -> bool {
+        self.toolbox
+            .get(&self.spec.name)
+            .is_some_and(|t| t.side_effects())
+    }
+
     fn source(&self) -> Option<sinew_core::ToolSource> {
         self.toolbox.get(&self.spec.name).and_then(|t| t.source())
     }
@@ -126,5 +132,37 @@ mod tests {
         assert!(t.ends_with(&s[90..]));
         assert!(t.contains("70 characters omitted"));
         assert_eq!(truncate_middle("short", 30), "short");
+    }
+
+    #[test]
+    fn toolbox_entry_forwards_side_effects_and_source() {
+        struct SourcedEffectTool;
+        #[async_trait]
+        impl Tool for SourcedEffectTool {
+            fn spec(&self) -> ToolSpec {
+                ToolSpec {
+                    name: "send".into(),
+                    description: "sends a message".into(),
+                    parameters: serde_json::json!({}),
+                }
+            }
+            fn side_effects(&self) -> bool {
+                true
+            }
+            fn source(&self) -> Option<sinew_core::ToolSource> {
+                Some(sinew_core::ToolSource::new("mcp-mail", "1.0"))
+            }
+            async fn call(&self, _: Value) -> sinew_core::Result<Value> {
+                Ok(Value::Null)
+            }
+        }
+        let tb = ToolBox::new().with(SourcedEffectTool);
+        let entries = from_toolbox(&tb);
+        assert_eq!(entries.len(), 1);
+        assert!(entries[0].side_effects());
+        assert_eq!(
+            entries[0].source().map(|s| s.server),
+            Some("mcp-mail".to_string())
+        );
     }
 }
