@@ -53,6 +53,22 @@ impl ControlPlane {
         ControlPlaneGate {
             cp: self.clone(),
             identity: identity.into(),
+            resolver: None,
+        }
+    }
+
+    /// Like [`gate`](Self::gate), but resolves the [`Identity`] per request
+    /// from the node's [`NodeContext`] (for example deriving user and tenant
+    /// from `ctx.thread_id`), so one compiled `ReactAgent` can serve multiple
+    /// users or tenants.
+    pub fn gate_with(
+        &self,
+        resolver: impl Fn(&NodeContext) -> Identity + Send + Sync + 'static,
+    ) -> ControlPlaneGate {
+        ControlPlaneGate {
+            cp: self.clone(),
+            identity: Identity::agent(""),
+            resolver: Some(Arc::new(resolver)),
         }
     }
 
@@ -87,17 +103,38 @@ impl ControlPlane {
     }
 }
 
+type IdentityResolver = Arc<dyn Fn(&NodeContext) -> Identity + Send + Sync>;
+
 /// Enforces a [`ControlPlane`] in a `ReactAgent`; see
-/// [`ControlPlane::gate`].
+/// [`ControlPlane::gate`] and [`ControlPlane::gate_with`].
 #[derive(Clone)]
 pub struct ControlPlaneGate {
     cp: ControlPlane,
     identity: Identity,
+    resolver: Option<IdentityResolver>,
 }
 
 impl ControlPlaneGate {
+    /// Overrides the fixed identity with a per-request resolver called with
+    /// each step's [`NodeContext`].
+    pub fn with_identity_fn(
+        mut self,
+        resolver: impl Fn(&NodeContext) -> Identity + Send + Sync + 'static,
+    ) -> Self {
+        self.resolver = Some(Arc::new(resolver));
+        self
+    }
+
     fn request(&self, ctx: &NodeContext, req: Request) -> Request {
-        let mut req = req.identity(&self.identity).thread(ctx.thread_id.clone());
+        let resolved;
+        let id = match &self.resolver {
+            Some(f) => {
+                resolved = f(ctx);
+                &resolved
+            }
+            None => &self.identity,
+        };
+        let mut req = req.identity(id).thread(ctx.thread_id.clone());
         if let Some(run) = &ctx.run {
             req = req.trace(run.trace_id.clone());
         }

@@ -446,3 +446,79 @@ async fn governed_toolbox_and_model() {
         .await
         .is_err());
 }
+
+#[tokio::test]
+async fn react_agent_gate_resolves_identity_per_request() {
+    let audit = Arc::new(MemoryDecisionSink::new());
+    let cp = ControlPlane::builder()
+        .agent(AgentProfile::new("support"))
+        .tool("delete", true)
+        .policy(
+            Rule::allow("admins-delete")
+                .users(["ana"])
+                .tools(["delete"]),
+        )
+        .sink(audit.clone())
+        .build();
+    let deleted = Arc::new(Mutex::new(Vec::<String>::new()));
+    let tools = ToolBox::new().with(FnTool::new("delete", "", json!({}), {
+        let deleted = deleted.clone();
+        move |args| {
+            deleted
+                .lock()
+                .unwrap()
+                .push(args["id"].as_str().unwrap_or("").into());
+            Ok(json!("deleted"))
+        }
+    }));
+    let model = Arc::new(ScriptedModel::new([
+        // Run 1 (ana): allowed
+        tools_msg(vec![call("c1", "delete", json!({"id": "1"}))]),
+        Message::assistant("deleted 1"),
+        // Run 2 (bob): denied
+        tools_msg(vec![call("c2", "delete", json!({"id": "2"}))]),
+        Message::assistant("cannot delete 2"),
+    ]));
+    // One compiled agent serves both users; thread id carries "<user>:<session>".
+    let gate = cp.gate_with(|ctx| {
+        let user = ctx.thread_id.split(':').next().unwrap_or("");
+        Identity::agent("support").user(user)
+    });
+    let agent = ReactAgent::new(model, tools)
+        .gate(Arc::new(gate))
+        .compile()
+        .unwrap();
+
+    let r1 = agent
+        .run(
+            "ana:t1",
+            Some(AgentState::new(vec![Message::user("del 1")])),
+        )
+        .await
+        .unwrap();
+    assert!(matches!(r1, RunOutcome::Completed(_)));
+
+    let r2 = agent
+        .run(
+            "bob:t2",
+            Some(AgentState::new(vec![Message::user("del 2")])),
+        )
+        .await
+        .unwrap();
+    assert!(matches!(r2, RunOutcome::Completed(_)));
+
+    assert_eq!(deleted.lock().unwrap().as_slice(), ["1"]);
+    let tool_decisions: Vec<_> = audit
+        .decisions()
+        .into_iter()
+        .filter(|d| d.request.target() == "delete")
+        .collect();
+    assert_eq!(tool_decisions.len(), 2);
+    assert_eq!(tool_decisions[0].request.user.as_deref(), Some("ana"));
+    assert_eq!(tool_decisions[0].verdict.decision, Decision::Allow);
+    assert_eq!(tool_decisions[1].request.user.as_deref(), Some("bob"));
+    assert!(matches!(
+        tool_decisions[1].verdict.decision,
+        Decision::Deny { .. }
+    ));
+}
