@@ -83,7 +83,7 @@ jobs:
       # The corpus grown by earlier runs, so each night starts where the last
       # one stopped.
       - name: Restore corpus
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: fuzz/corpus/${{ matrix.target }}
           key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
@@ -105,7 +105,7 @@ jobs:
         run: cargo fuzz cmin --target x86_64-unknown-linux-gnu --debug-assertions "$TARGET" "fuzz/corpus/$TARGET"
       - name: Save corpus
         if: success()
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: fuzz/corpus/${{ matrix.target }}
           key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
