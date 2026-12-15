@@ -78,6 +78,7 @@ pub mod cedar;
 mod condition;
 mod control;
 mod decision;
+mod dmn;
 mod error;
 pub mod file;
 #[cfg(feature = "harness")]
@@ -103,6 +104,7 @@ pub use control::{
     POLICY_KILL_SWITCH, POLICY_QUARANTINE, POLICY_REGISTRY, POLICY_TENANT,
 };
 pub use decision::{redact_fields, Decision, PolicyMatch, Verdict, REDACTED};
+pub use dmn::DmnPolicy;
 pub use error::{GovernError, Result};
 pub use file::PolicyFile;
 #[cfg(feature = "harness")]

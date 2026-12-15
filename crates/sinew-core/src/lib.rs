@@ -17,6 +17,7 @@ extern crate self as sinew_core;
 pub mod batch;
 pub mod cache;
 pub mod context;
+pub mod dmn;
 pub mod error;
 pub mod guardrails;
 pub mod identity;
