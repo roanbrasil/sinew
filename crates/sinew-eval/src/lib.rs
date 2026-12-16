@@ -44,13 +44,17 @@
     html_favicon_url = "https://raw.githubusercontent.com/roanbrasil/sinew/main/docs/assets/logo-128.png"
 )]
 
+pub mod assertions;
 mod client;
 mod dataset;
 mod evaluators;
+pub mod gate;
 pub mod hub;
+pub mod matrix;
 pub mod pairwise;
 #[cfg(feature = "rag")]
 pub mod rag;
+pub mod reliability;
 pub mod security;
 pub mod summary;
 pub mod trajectory;
@@ -66,17 +70,24 @@ use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub use assertions::{DmnEvaluator, GEval, JsonSchemaEvaluator, NoPiiOrSecrets, WeightedEnsemble};
 pub use client::{Feedback, ScopeClient};
 pub use dataset::{Dataset, Example};
 pub use evaluators::{
     as_text, extract_number, get_path, parse_judge_reply, Contains, EvalInput, Evaluator,
     ExactMatch, JsonFieldEquals, LlmJudge, NumericTolerance, RegexMatch, Score,
 };
+pub use gate::{
+    compare_experiments, ExampleRegression, ExperimentComparison, GateReport, MetricDelta,
+    RegressionGate,
+};
 pub use hub::{PromptHub, PromptPush, PromptVersion, PushResult};
+pub use matrix::{evaluate_matrix, MatrixEntry, MatrixReport};
 pub use pairwise::{
     evaluate_pairwise, parse_preference, FnPairwise, LlmPairwiseJudge, PairwiseEvaluator,
     PairwiseInput, PairwiseReport, PairwiseResult, PairwiseScore, PairwiseStats, Preference,
 };
+pub use reliability::{percentile_ms, LatencyPercentile, PassAtK, PassPowerK};
 pub use summary::{ClassificationF1, FnSummary, PassRate, SummaryEvaluator};
 pub use trajectory::{
     json_subset, ArgumentMatch, EfficiencyMetric, NoRepeatedCalls, RelativeEfficiency, ToolStep,
