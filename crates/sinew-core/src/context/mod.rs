@@ -50,6 +50,7 @@
 mod counter;
 mod pairing;
 mod policy;
+mod prune;
 mod semantic;
 mod summarize;
 mod tool_results;
@@ -62,6 +63,7 @@ use crate::{Message, Result};
 pub use counter::{EstimateCounter, TokenCounter};
 pub use pairing::{check_tool_pairing, drop_unpaired_tool_messages, message_groups, PairingError};
 pub use policy::{ContextPolicy, ContextReport};
+pub use prune::{PruneSupersededTools, SUPERSEDED_MARKER};
 pub use semantic::{embedder_fn, EmbedderFn, SemanticSelect, TextEmbedder};
 pub use summarize::{
     render_transcript, KeepRecent, Summarize, DEFAULT_SUMMARY_HEADER, DEFAULT_SUMMARY_PROMPT,
