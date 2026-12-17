@@ -201,6 +201,7 @@ async function route() {
     traces: () => tracesPage(params),
     trace: () => tracePage(parts[1], params),
     lab: () => labPage(params),
+    domains: () => domainPage(),
     datasets: () => datasetsPage(),
     dataset: () => datasetPage(parts[1]),
     experiments: () => experimentsPage(params),

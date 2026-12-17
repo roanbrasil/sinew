@@ -1,0 +1,21 @@
+[package]
+name = "sinew-domain"
+description = "Bounded contexts and explicit agent tool contracts for Sinew"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+sinew-govern.workspace = true
+async-trait.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
+
+[lints]
+workspace = true

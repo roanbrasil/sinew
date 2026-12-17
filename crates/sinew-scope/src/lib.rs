@@ -33,6 +33,7 @@
 )]
 
 mod api;
+mod domain;
 pub mod engine;
 mod lab;
 pub mod otlp;

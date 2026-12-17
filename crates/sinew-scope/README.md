@@ -69,3 +69,7 @@ POST `/api/evaluate/gate` with the same authentication as other Scope endpoints.
 ```
 
 The gate compares distinct Eval lab reports by example ID and repetition, excluding recorded answers from input equality. Keep references, evaluator settings and metric order unchanged. Reports with missing scores or case errors are rejected. Aggregates are recomputed from rows. The check trusts stored row data and is intended for evaluation, not attestation of externally supplied reports.
+
+## Domain Studio
+
+Open `#/domains` to inspect the offline refund example, edit its map and simulate allowed, denied and review-required calls. [Contract format and enforcement](../sinew-domain/README.md). The protected GET /api/domains/example returns the example. POST /api/domains/preview accepts a map and an optional call with tenant, agent, tool and arguments, up to 256 KiB. It validates the map and returns a verdict without changing the server's policies. Export the map before navigating away.

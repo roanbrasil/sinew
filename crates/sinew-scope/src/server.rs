@@ -45,7 +45,9 @@ const APP_JS: &str = include_str!("ui/app.js");
 const PAGES_JS: &str = concat!(
     include_str!("ui/pages.js"),
     "\n",
-    include_str!("ui/lab.js")
+    include_str!("ui/lab.js"),
+    "\n",
+    include_str!("ui/domain.js")
 );
 const STYLE_CSS: &str = include_str!("ui/style.css");
 const LOGO_PNG: &[u8] = include_bytes!("ui/logo.png");
@@ -263,6 +265,8 @@ pub fn router_with(store: Store, config: ServerConfig) -> Router {
         .route("/api/lab/datasets", post(crate::lab::create))
         .route("/api/evaluate", post(crate::lab::run))
         .route("/api/evaluate/gate", post(crate::lab::gate))
+        .route("/api/domains/example", get(crate::domain::example))
+        .route("/api/domains/preview", post(crate::domain::preview))
         .route("/api/compare", get(compare_experiments))
         .route("/v1/traces", post(ingest_otlp));
     let (public, protected) = if config.metrics_auth {

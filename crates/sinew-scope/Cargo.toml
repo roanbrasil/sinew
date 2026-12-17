@@ -27,6 +27,7 @@ otlp-proto = ["sinew-trace/otlp-proto"]
 sinew-core.workspace = true
 sinew-trace.workspace = true
 sinew-eval.workspace = true
+sinew-domain.workspace = true
 reqwest.workspace = true
 uuid.workspace = true
 async-trait.workspace = true

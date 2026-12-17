@@ -579,6 +579,7 @@ async fn lab_auth_required() {
     for path in [
         "evaluate",
         "evaluate/gate",
+        "domains/preview",
         "lab/datasets",
     ] {
         assert_eq!(
@@ -588,4 +589,17 @@ async fn lab_auth_required() {
             401
         );
     }
+}
+
+#[tokio::test]
+async fn preview_is_stateless_and_checks_contracts() {
+    let server = spawn(PlaygroundConfig::default(), None).await;
+    let url = format!("{}/api/domains/preview", server.url);
+    let mut map: Value = serde_json::from_str(sinew_domain::REFUNDS).unwrap();
+    let call = json!({"tenant":"northwind","agent":"case-worker","tool":"payments.request-refund","arguments":{"amount_cents":2500}});
+    let (status, out) = post(&url, json!({"map":map,"call":call})).await;
+    assert_eq!(status, 200);
+    assert_eq!(out["verdict"]["decision"], "ask");
+    map["contracts"][0]["tool"] = json!("missing.tool");
+    assert_eq!(post(&url, json!({"map":map})).await.0, 400);
 }

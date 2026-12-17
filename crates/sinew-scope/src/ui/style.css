@@ -366,3 +366,22 @@ button.small, .small-btn { font-size: 12px; padding: 2px 8px; }
   main{padding:12px}
   .lab .toolbar{flex-wrap:wrap}
 }
+
+.domain-studio, .domain-nodes, .domain-grid { display:grid; gap:16px; min-width:0 }
+.domain-studio { grid-template-columns:minmax(0,1fr) }
+.domain-studio :is(article,section,form,select,input,button) { min-width:0; overflow-wrap:anywhere; white-space:normal }
+.domain-studio textarea { width:100%; box-sizing:border-box; font-family:monospace; resize:vertical }
+.domain-studio details textarea { margin:14px 0 }
+.domain-studio summary { cursor:pointer; font-weight:600 }
+.domain-studio h2 { margin:4px 0 10px }
+.domain-nodes { grid-template-columns:repeat(auto-fit,minmax(min(235px,100%),1fr)) }
+.domain-nodes .section-title { margin:16px 0 6px }
+.domain-grid { grid-template-columns:minmax(0,1.65fr) minmax(280px,1fr); align-items:start }
+.domain-routes button { width:100%; display:grid; grid-template-columns:1fr 1.25fr auto; text-align:left; gap:8px; padding:14px; margin:8px 0 }
+.domain-routes small:last-child:not(:empty) { grid-column:2/-1 }
+.domain-routes small:empty { display:none }
+.domain-result { padding:14px; background:var(--panel-2); border-radius:8px }
+.domain-ask { background:var(--warn-soft); color:var(--warn) }
+.domain-deny { background:var(--err-soft); color:var(--err) }
+.domain-allow { background:var(--ok-soft); color:var(--ok) }
+@media(max-width:800px){.domain-grid{grid-template-columns:minmax(0,1fr)}.domain-routes button{grid-template-columns:1fr}.domain-routes small:last-child:not(:empty){grid-column:auto}}
