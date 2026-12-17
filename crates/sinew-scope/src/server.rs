@@ -42,7 +42,11 @@ pub const PROJECT_HEADER: &str = "x-sinew-project";
 
 const INDEX_HTML: &str = include_str!("ui/index.html");
 const APP_JS: &str = include_str!("ui/app.js");
-const PAGES_JS: &str = include_str!("ui/pages.js");
+const PAGES_JS: &str = concat!(
+    include_str!("ui/pages.js"),
+    "\n",
+    include_str!("ui/lab.js")
+);
 const STYLE_CSS: &str = include_str!("ui/style.css");
 const LOGO_PNG: &[u8] = include_bytes!("ui/logo.png");
 
@@ -53,6 +57,7 @@ pub(crate) struct AppState {
     pub(crate) engine: Option<Engine>,
     pub(crate) metrics: Arc<IngestMetrics>,
     pub(crate) playground: Arc<PlaygroundConfig>,
+    pub(crate) eval_slots: Arc<tokio::sync::Semaphore>,
 }
 
 /// Run metrics of ingested runs plus ingest counters, for `GET /metrics`.
@@ -165,6 +170,7 @@ pub fn router_with(store: Store, config: ServerConfig) -> Router {
         engine,
         metrics: Arc::new(IngestMetrics::new()),
         playground: Arc::new(config.playground),
+        eval_slots: Arc::new(tokio::sync::Semaphore::new(2)),
     };
     let protected = Router::new()
         .route("/api/runs", post(ingest_runs).get(api::search_runs))
@@ -254,6 +260,9 @@ pub fn router_with(store: Store, config: ServerConfig) -> Router {
             get(list_experiments).post(put_experiment),
         )
         .route("/api/experiments/{id}", get(get_experiment))
+        .route("/api/lab/datasets", post(crate::lab::create))
+        .route("/api/evaluate", post(crate::lab::run))
+        .route("/api/evaluate/gate", post(crate::lab::gate))
         .route("/api/compare", get(compare_experiments))
         .route("/v1/traces", post(ingest_otlp));
     let (public, protected) = if config.metrics_auth {

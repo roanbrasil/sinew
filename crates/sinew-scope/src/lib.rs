@@ -34,6 +34,7 @@
 
 mod api;
 pub mod engine;
+mod lab;
 pub mod otlp;
 pub mod playground;
 pub mod pricing;

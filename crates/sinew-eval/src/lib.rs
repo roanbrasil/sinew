@@ -311,15 +311,11 @@ where
     let target = &target;
     let repetitions = repetitions.max(1);
     let n = dataset.examples.len();
-    let jobs = (0..repetitions).flat_map(|rep| {
-        dataset
-            .examples
-            .iter()
-            .enumerate()
-            .map(move |(index, ex)| (rep, index, ex))
-    });
+    // Keep references out of the stream item so callers can spawn Send futures.
+    let jobs = (0..repetitions).flat_map(|rep| (0..n).map(move |index| (rep, index)));
     let mut results: Vec<ExampleResult> = futures::stream::iter(jobs)
-        .map(|(repetition, index, ex)| async move {
+        .map(|(repetition, index)| async move {
+            let ex = &dataset.examples[index];
             let started = Instant::now();
             let outcome = target(ex.inputs.clone()).await;
             let latency_ms = started.elapsed().as_millis() as u64;

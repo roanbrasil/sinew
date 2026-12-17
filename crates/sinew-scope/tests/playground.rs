@@ -513,3 +513,79 @@ async fn playground_page_is_served() {
     assert!(js.contains("async function playgroundPage"));
     assert!(js.contains("/api/playground/run"));
 }
+
+#[tokio::test]
+async fn experiment_lab_end_to_end() {
+    let server = spawn(
+        PlaygroundConfig::default()
+            .with_model("test:target", scripted(&["Paris", "Paris"]))
+            .with_model(
+                "test:grader",
+                scripted(&[
+                    r#"{"score":1,"reason":"correct"}"#,
+                    r#"{"score":1,"reason":"correct"}"#,
+                ]),
+            ),
+        None,
+    )
+    .await;
+    let create = format!("{}/api/lab/datasets", server.url);
+    let dataset = json!({"name":"cities","examples":[
+        {"id":"fr","inputs":{"input":"Capital of France?","output":"Paris"},"reference":"Paris","metadata":{"split":"test"}},
+        {"id":"br","inputs":{"input":"Capital of Brazil?","output":"Rio"},"reference":"Brasilia"}
+    ]});
+    assert_eq!(post(&create, dataset.clone()).await.0, 200);
+    assert_eq!(post(&create, dataset).await.0, 409);
+    let url = format!("{}/api/evaluate", server.url);
+    let mut cfg = json!({"name":"check","dataset":"cities","metrics":["exact","contains","privacy"],"concurrency":2,"repetitions":1,"threshold":0.8});
+    let (status, response) = post(&url, cfg.clone()).await;
+    assert_eq!(status, 200, "{response}");
+    assert_eq!(response["passed"], 1);
+    let id = response["id"].as_str().unwrap();
+    let report = server.store.experiment(id).await.unwrap().unwrap();
+    assert_eq!(report.metadata["snapshot"]["examples"][0]["id"], "fr");
+    assert_eq!(report.results.len(), 2);
+    assert_eq!(report.results[0].scores.len(), 3);
+    let (_, again) = post(&url, cfg.clone()).await;
+    let gate = format!("{url}/gate");
+    let mut limits = json!({"baseline":id,"candidate":again["id"],"min_score":0.5,"max_drop":0.0,"max_latency_ms":5000});
+    assert_eq!(post(&gate, limits.clone()).await.1["passed"], true);
+    limits["min_score"] = json!(0.9);
+    assert_eq!(post(&gate, limits.clone()).await.1["passed"], false);
+    limits["candidate"] = json!(id);
+    assert_eq!(post(&gate, limits.clone()).await.0, 400);
+    cfg["model"] = json!("test:target");
+    cfg["prompt"] = json!("Answer {{input}}");
+    cfg["metrics"] = json!(["exact", "judge"]);
+    cfg["judge"] = json!("test:grader");
+    cfg["rubric"] = json!("Correct capital");
+    cfg["split"] = json!("test");
+    cfg["repetitions"] = json!(2);
+    let (status, response) = post(&url, cfg.clone()).await;
+    assert_eq!(status, 200, "{response}");
+    assert_eq!(response["passed"], 2);
+    assert_eq!(response["count"], 2);
+    limits["candidate"] = response["id"].clone();
+    assert_eq!(post(&gate, limits).await.0, 400);
+    cfg["judge"] = json!("https://invalid.example");
+    assert_eq!(post(&url, cfg.clone()).await.0, 403);
+    cfg["concurrency"] = json!(0);
+    assert_eq!(post(&url, cfg).await.0, 400);
+}
+
+#[tokio::test]
+async fn lab_auth_required() {
+    let server = spawn(PlaygroundConfig::default(), Some("key")).await;
+    for path in [
+        "evaluate",
+        "evaluate/gate",
+        "lab/datasets",
+    ] {
+        assert_eq!(
+            post(&format!("{}/api/{path}", server.url), json!({}))
+                .await
+                .0,
+            401
+        );
+    }
+}

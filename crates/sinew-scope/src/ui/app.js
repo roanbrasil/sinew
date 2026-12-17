@@ -143,7 +143,7 @@ async function api(path, opts = {}) {
   const headers = { Accept: "application/json" };
   const token = store.get("sinew.token");
   if (token) headers.Authorization = "Bearer " + token;
-  const init = { headers, method: opts.method || "GET" };
+  const init = { headers, signal: opts.signal, method: opts.method || "GET" };
   if (opts.body !== undefined) {
     headers["Content-Type"] = "application/json";
     init.body = JSON.stringify(opts.body);
@@ -200,10 +200,11 @@ async function route() {
   const views = {
     traces: () => tracesPage(params),
     trace: () => tracePage(parts[1], params),
+    lab: () => labPage(params),
     datasets: () => datasetsPage(),
     dataset: () => datasetPage(parts[1]),
     experiments: () => experimentsPage(params),
-    experiment: () => experimentPage(parts[1]),
+    experiment: () => experimentPage(parts[1],params.get("baseline")),
     compare: () => comparePage(params.get("a"), params.get("b")),
     monitor: () => monitorPage(params),
     runs: () => runsPage(params),
@@ -505,7 +506,7 @@ async function datasetsPage() {
         h("td", { class: "num" }, d.experiment_count),
         h("td", { class: "small muted" }, fmt.time(d.updated_ms)))))))
     : h("div", { class: "card empty" }, "No datasets yet. Upload one with sinew-eval's ScopeClient or POST /api/datasets.");
-  return h("div", {}, h("div", { class: "page-head" }, h("h1", {}, "Datasets")), body);
+  return h("div", {}, h("div", { class: "page-head" }, h("h1", {}, "Datasets"), h("button",{class:"primary",onclick:()=>go("/lab",{new:1})},"New dataset")), body);
 }
 
 function scoreKeys(experiments) {
@@ -562,7 +563,7 @@ async function datasetPage(name) {
   return h("div", {},
     h("div", { class: "page-head" }, h("div", {},
       h("div", { class: "crumbs" }, h("a", { href: "#/datasets" }, "Datasets")),
-      h("h1", {}, dataset.name),
+      h("h1", {}, dataset.name), h("button",{class:"primary",onclick:()=>go("/lab",{dataset:name})},"Run experiment"),
       h("div", { class: "muted" }, dataset.description || `${dataset.examples.length} examples`))),
     h("div", { class: "section" }, h("h2", {}, `Experiments (${experiments.length})`),
       experiments.length ? experimentsTable(experiments, { selectable: true }) : h("div", { class: "card empty" }, "No experiments on this dataset yet.")),
@@ -577,6 +578,7 @@ async function experimentsPage(params) {
   return h("div", {},
     h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "Experiments"),
       h("div", { class: "muted" }, dataset ? "Dataset " + dataset : "All datasets"))),
+    h("button",{class:"primary",onclick:()=>go("/lab",{dataset})},"New experiment"),
     list.length ? experimentsTable(list, { selectable: true, showDataset: true })
       : h("div", { class: "card empty" }, "No experiments yet. Run sinew_eval::evaluate and upload the report."),
     pairwise.length ? h("div", { class: "section", style: { marginTop: "18px" } }, h("h2", {}, `Pairwise comparisons (${pairwise.length})`), pairwiseTable(pairwise)) : null);
@@ -587,16 +589,17 @@ function scoreCell(s) {
   return h("td", { class: "num" }, scorePill(s.score), s.reason ? h("div", { class: "reason", title: s.reason }, s.reason.length > 120 ? s.reason.slice(0, 120) + "…" : s.reason) : null);
 }
 
-async function experimentPage(id) {
+async function experimentPage(id,baseline) {
   const r = await api("/api/experiments/" + encodeURIComponent(id));
   const a = r.aggregates;
   const keys = Object.keys(a.scores || {}).sort();
   const stat = (label, value, bad) => h("div", { class: "card stat" },
     h("div", { class: "label" }, label), h("div", { class: "value" + (bad ? " bad" : "") }, value));
+  const threshold=r.metadata?.lab?.threshold??0.5;
   let onlyFail = false;
   const tbody = h("tbody");
   const drawRows = () => {
-    const rows = r.results.filter((x) => !onlyFail || x.error || x.scores.some((s) => s.score < 0.5));
+    const rows = r.results.filter((x) => !onlyFail || x.error || x.scores.some((s) => s.score < threshold));
     tbody.replaceChildren(...rows.map((x) => h("tr", {},
       h("td", { class: "num muted" }, x.index + 1, x.repetition ? h("div", { class: "small" }, "rep " + (x.repetition + 1)) : null),
       h("td", {}, cellJson(x.inputs)),
@@ -621,8 +624,15 @@ async function experimentPage(id) {
       (r.summary_scores || []).map((sc) => h("div", { class: "card stat", title: sc.reason || "" }, h("div", { class: "label" }, sc.key + " (summary)"),
         h("div", { class: "value" }, scorePill(sc.score))))),
     r.repetitions > 1 ? h("p", { class: "muted small" }, `Each example ran ${r.repetitions} times; aggregates cover every repetition.`) : null,
+    r.metadata?.lab ? h("div",{class:"card pad lab-summary"},
+      h("strong",{},r.metadata.passed+" / "+a.count+" passed · "+fmt.pct(r.metadata.passed/a.count)),
+      h("span",{class:"muted"},r.metadata.lab.model||"Recorded outputs"),
+      h("button",{onclick:()=>go("/lab",{from:r.id})},"Reuse snapshot"),
+      baseline && baseline!==id ? h("button",{onclick:()=>go("/compare",{a:baseline,b:id})},"Compare with baseline") : null,
+      h("button",{onclick:()=>labDownload("report.json",JSON.stringify(r,null,2))},"Export report"),
+      h("details",{},h("summary",{},"Configuration"),jsonView(r.metadata.lab))) :
     r.metadata && Object.keys(r.metadata).length ? h("div", { class: "section card pad-s" }, h("div", { class: "section-title" }, "Metadata"), jsonView(r.metadata)) : null,
-    h("div", { class: "toolbar", style: { marginBottom: "8px" } }, h("label", { class: "toolbar" }, failToggle, "Only failures (error or score < 0.5)")),
+    h("div", { class: "toolbar", style: { marginBottom: "8px" } }, h("label", { class: "toolbar" }, failToggle, "Only failures (error or score < "+threshold+")")),
     h("div", { class: "card table-wrap" }, h("table", {},
       h("thead", {}, h("tr", {}, h("th", { class: "num" }, "#"), h("th", {}, "Inputs"), h("th", {}, "Reference"), h("th", {}, "Output"),
         keys.map((k) => h("th", { class: "num" }, k)), h("th", { class: "num" }, "Latency"))),
@@ -660,6 +670,7 @@ async function comparePage(aId, bId) {
         h("a", { href: "#/dataset/" + encodeURIComponent(c.a.dataset) }, c.a.dataset)),
       h("h1", {}, "Compare experiments"))),
     h("div", { class: "grid-2 section" }, head(c.a, "A (baseline)"), head(c.b, "B (candidate)")),
+    labGate(aId,bId),
     h("div", { class: "section card table-wrap" }, h("table", {},
       h("thead", {}, h("tr", {}, h("th", {}, "Score"), h("th", { class: "num" }, "A"), h("th", { class: "num" }, "B"), h("th", { class: "num" }, "B − A"))),
       h("tbody", {}, c.summary.map((s) => h("tr", {}, h("td", {}, s.key), h("td", { class: "num" }, scorePill(s.a)),
