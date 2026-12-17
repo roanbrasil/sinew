@@ -1042,6 +1042,19 @@ impl Store {
             .collect()
     }
 
+    /// Atomically reserve the name before writing examples. Lab edits never replace old data.
+    pub(crate) async fn create_dataset(&self, ds: &Dataset) -> Result<bool> {
+        let mut tx = self.pool.begin().await?;
+        let created=sqlx::query("INSERT INTO datasets(name,description,created_ms,updated_ms) VALUES(?,?,?,?) ON CONFLICT(name) DO NOTHING")
+            .bind(&ds.name).bind(&ds.description).bind(now_ms()).bind(now_ms()).execute(&mut *tx).await?;
+        if created.rows_affected() == 0 {
+            return Ok(false);
+        }
+        put_dataset_tx(&mut tx, ds).await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
     /// Creates or replaces a dataset and all of its examples.
     pub async fn put_dataset(&self, ds: &Dataset) -> Result<()> {
         if ds.name.trim().is_empty() {
