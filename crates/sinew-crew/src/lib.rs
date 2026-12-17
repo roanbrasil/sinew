@@ -1,4 +1,5 @@
 #![doc = include_str!("../README.md")]
+pub mod routing;
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};

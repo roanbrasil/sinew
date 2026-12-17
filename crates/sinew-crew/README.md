@@ -47,3 +47,39 @@ can leave an external action incomplete or unrecorded. Use a stable operation
 ID combining the crew instance and task ID to deduplicate external effects.
 
 Run `cargo test -p sinew-crew` for offline tests and the example.
+
+## Semantic routing
+
+Embed the instruction and each agent description with the same model and
+revision. Supply only authorized agents in `Profiles`. These small synthetic
+vectors illustrate the contract.
+
+```rust
+use sinew_crew::{Crew, Status, routing::Profiles};
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+let mut crew = Crew::default();
+crew.register("writer")?;
+crew.register("tester")?;
+let profiles = Profiles::from([
+    ("writer".into(), vec![1., 0.]),
+    ("tester".into(), vec![0., 1.]),
+]);
+let query = [0.1, 0.9];
+let advice = crew.recommend(&query, &profiles)?;
+assert_eq!(advice[0].agent, "tester");
+crew.delegate("t1", "Review tests", vec![], &query, &profiles, 0.8)?;
+assert_eq!(crew.status("t1")?, Status::AwaitingReview);
+# Ok(())
+# }
+```
+
+Cosine similarity measures alignment, not probability. Calibrate the minimum
+on held-out tasks. The example threshold is illustrative. Automatic selection
+abstains on ties or low scores. Manual submission remains available.
+
+Enable `frontier` on this crate or `crew-frontier` on the facade for
+`routing::frontier::compare`. Use labeled cases to compare two sets of
+profiles with identical agent IDs. Hits count the first ranked agent, with
+alphabetical ordering for ties. This measures ranking before approval and
+threshold filtering. Check regressions even when total hits increase.
+No executor runs and the comparison never promotes a candidate.
