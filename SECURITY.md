@@ -29,6 +29,7 @@ in a trailing comment and verify the upstream ref before accepting an update. Fo
 Rust toolchain action, check the toolchain selected by the pinned action as well as
 the workspace MSRV. CI uses a read-only repository token. Publishing permissions are
 scoped to release jobs.
+Run `ruby .github/scripts/check-workflows.rb` at the repository root to check pins and explicit token permissions before submitting workflow changes.
 
 Dependabot can open security update PRs. Review the dependency diff and wait for the same
 checks as other PRs. Report sensitive findings privately using the channel above.
