@@ -17,3 +17,18 @@ Of particular interest:
 - prompt-injection paths that bypass documented guardrails.
 
 Only the latest released version receives security fixes.
+
+## Repository checks
+
+CodeQL is managed through GitHub's default setup. Check the Actions and Security tabs for
+Rust, JavaScript/TypeScript and GitHub Actions results. The extended query suite runs outside
+the checked-in workflows. Keep the scan enabled when updating branch rules.
+
+Pin workflow actions to a full upstream commit SHA. Keep the intended release or channel
+in a trailing comment and verify the upstream ref before accepting an update. For the
+Rust toolchain action, check the toolchain selected by the pinned action as well as
+the workspace MSRV. CI uses a read-only repository token. Publishing permissions are
+scoped to release jobs.
+
+Dependabot can open security update PRs. Review the dependency diff and wait for the same
+checks as other PRs. Report sensitive findings privately using the channel above.
