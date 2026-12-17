@@ -13,6 +13,7 @@ categories = ["api-bindings", "asynchronous", "science"]
 
 [features]
 default = ["macros"]
+crew = ["dep:sinew-crew"]
 # `#[sinew::tool]` and `tools!`: plain functions become tools (schemas via schemars).
 macros = ["sinew-core/macros", "sinew-graph/macros"]
 # Durable checkpointers (`sinew::checkpoint`).
@@ -68,9 +69,10 @@ sqlite-cache = ["sinew-core/sqlite-cache"]
 # Derive structured-output schemas from Rust types.
 schemars = ["sinew-core/schemars"]
 # Everything above except Postgres-backed features and `govern-cedar`.
-full = ["sqlite", "mcp", "mcp-http", "mcp-oauth", "eval", "http-trace", "otlp", "rag", "qdrant", "pdf", "a2a", "harness", "serve", "sqlite-cache", "schemars", "macros", "memory", "tools", "govern", "govern-opa", "govern-audit", "govern-audit-sqlite", "identity"]
+full = ["crew", "sqlite", "mcp", "mcp-http", "mcp-oauth", "eval", "http-trace", "otlp", "rag", "qdrant", "pdf", "a2a", "harness", "serve", "sqlite-cache", "schemars", "macros", "memory", "tools", "govern", "govern-opa", "govern-audit", "govern-audit-sqlite", "identity"]
 
 [dependencies]
+sinew-crew = { workspace = true, optional = true }
 sinew-core.workspace = true
 sinew-graph.workspace = true
 sinew-trace.workspace = true

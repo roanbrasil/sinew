@@ -5,6 +5,7 @@
 //! |---|---|
 //! | `sqlite` / `postgres` | `checkpoint`: durable checkpointers |
 //! | `rag` (`pgvector`, `qdrant`, `pdf`) | `rag`: embeddings, loaders, splitters, vector stores, retrievers |
+//! | `crew` | `crew`: named agents, task dependencies and review gates |
 //! | `harness` | `harness`: agent harness with built-in tools, subagents, permissions |
 //! | `tools` | `builtin_tools`: web search, web fetch, Wikipedia, calculator, date/time, HTTP requests, e-mail (all `sinew-tools` families) |
 //! | `memory` | `memory`: long-term memory across threads (extraction, dedup, recall; `MemoryHook` with `harness`) |
@@ -37,6 +38,8 @@ pub use sinew_trace as trace;
 pub use sinew_a2a as a2a;
 #[cfg(any(feature = "sqlite", feature = "postgres"))]
 pub use sinew_checkpoint as checkpoint;
+#[cfg(feature = "crew")]
+pub use sinew_crew as crew;
 #[cfg(feature = "eval")]
 pub use sinew_eval as eval;
 #[cfg(feature = "govern")]
