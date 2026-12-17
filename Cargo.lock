@@ -3916,6 +3916,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "sinew-domain"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "serde",
+ "serde_json",
+ "sinew-govern",
+ "tokio",
+]
+
+[[package]]
 name = "sinew-eval"
 version = "0.1.0"
 dependencies = [
@@ -4086,6 +4097,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sinew-core",
+ "sinew-domain",
  "sinew-eval",
  "sinew-graph",
  "sinew-trace",

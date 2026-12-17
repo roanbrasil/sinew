@@ -92,7 +92,7 @@ pub struct PlaygroundConfig {
     models: BTreeMap<String, Arc<dyn ChatModel>>,
     project: String,
     max_models: usize,
-    timeout: Duration,
+    pub(crate) timeout: Duration,
     discover: bool,
 }
 
@@ -319,7 +319,7 @@ impl PlaygroundConfig {
     /// Resolves a spec to a model, enforcing the allowed providers. The
     /// outer error rejects the whole request; the inner one (a model that
     /// cannot be built, e.g. a missing API key) is reported per model.
-    fn resolve(&self, spec: &str) -> Result<Built, ApiError> {
+    pub(crate) fn resolve(&self, spec: &str) -> Result<Built, ApiError> {
         if let Some(m) = self.models.get(spec) {
             return Ok(Ok(m.clone()));
         }

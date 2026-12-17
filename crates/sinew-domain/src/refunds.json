@@ -1,0 +1,14 @@
+{
+  "tenant": "northwind",
+  "contexts": [
+    {"id":"support","owner":"Customer care","agents":["case-worker"],"tools":["open-case"]},
+    {"id":"risk","owner":"Risk operations","agents":["analyst"],"tools":["assess"]},
+    {"id":"payments","owner":"Treasury","agents":["cashier"],"tools":["request-refund","settle"]}
+  ],
+  "contracts": [
+    {"agent":"case-worker","tool":"support.open-case","mode":"allow"},
+    {"agent":"case-worker","tool":"risk.assess","mode":"allow"},
+    {"agent":"case-worker","tool":"payments.request-refund","mode":"ask","max_cents":50000},
+    {"agent":"cashier","tool":"payments.settle","mode":"ask","max_cents":50000}
+  ]
+}
