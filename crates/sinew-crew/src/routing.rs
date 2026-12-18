@@ -143,3 +143,65 @@ pub mod frontier {
         Ok(report)
     }
 }
+
+/// Host-provided revisions. Include the tenant and embedding model in the scope.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RouteRevision {
+    pub scope: String,
+    pub task: String,
+    pub capabilities: String,
+}
+
+struct Ranking {
+    revision: RouteRevision,
+    query: Vec<f32>,
+    profiles: Profiles,
+    matches: Vec<Match>,
+}
+
+/// A bounded, single-entry ranking cache. Never stores authorization decisions.
+#[derive(Default)]
+pub struct RouteCache {
+    last: Option<Ranking>,
+}
+
+impl RouteCache {
+    /// Returns eligible candidates and whether scoring was reused. The host
+    /// must check authorization and available capacity in `eligible` each time.
+    /// This is advice only. Recheck permissions at execution time.
+    pub fn recommend(
+        &mut self,
+        crew: &Crew,
+        revision: &RouteRevision,
+        query: &[f32],
+        profiles: &Profiles,
+        mut eligible: impl FnMut(&str) -> bool,
+    ) -> Result<(Vec<Match>, bool), RouteError> {
+        let filter = |ranking: &Ranking, eligible: &mut dyn FnMut(&str) -> bool| {
+            ranking
+                .matches
+                .iter()
+                .filter(|m| eligible(&m.agent))
+                .cloned()
+                .collect()
+        };
+        if let Some(last) = &self.last {
+            if last.revision == *revision
+                && last.query == query
+                && last.profiles == *profiles
+                && profiles.keys().all(|agent| crew.agents.contains(agent))
+            {
+                return Ok((filter(last, &mut eligible), true));
+            }
+        }
+        let ranking = Ranking {
+            matches: crew.recommend(query, profiles)?,
+            revision: revision.clone(),
+            query: query.to_vec(),
+            profiles: profiles.clone(),
+        };
+        let result = filter(&ranking, &mut eligible);
+        self.last = Some(ranking);
+        Ok((result, false))
+    }
+}

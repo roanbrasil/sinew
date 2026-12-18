@@ -76,3 +76,58 @@ fn counts_regressions_without_dispatch() {
     );
     assert_eq!(crew.tasks().count(), 0);
 }
+
+#[test]
+fn replay_rechecks_eligibility_and_revisions_without_network() {
+    use sinew_crew::routing::{RouteCache, RouteRevision};
+    let (crew, mut profiles) = setup();
+    let mut cache = RouteCache::default();
+    let mut revision = RouteRevision {
+        scope: "tenant-a/model-1".into(),
+        task: "review-v1".into(),
+        capabilities: "skills-v1".into(),
+    };
+    let q = &[1., 1.];
+    let (first, hit) = cache
+        .recommend(&crew, &revision, q, &profiles, |_| true)
+        .unwrap();
+    assert!(!hit);
+    assert_eq!(first[0].agent, "dev");
+    assert_eq!(first[0].similarity, first[1].similarity);
+    let (allowed, hit) = cache
+        .recommend(&crew, &revision, q, &profiles, |a| a != "dev")
+        .unwrap();
+    assert!(hit);
+    assert_eq!(allowed, first[1..]);
+    assert_eq!(
+        cache
+            .recommend(&crew, &revision, q, &profiles, |_| false)
+            .unwrap(),
+        (vec![], true)
+    );
+    revision.capabilities.push('2');
+    assert!(
+        !cache
+            .recommend(&crew, &revision, q, &profiles, |_| true)
+            .unwrap()
+            .1
+    );
+    revision.scope.push('2');
+    assert!(
+        !cache
+            .recommend(&crew, &revision, q, &profiles, |_| true)
+            .unwrap()
+            .1
+    );
+    profiles.insert("dev".into(), vec![-1., 0.]);
+    let (changed, hit) = cache
+        .recommend(&crew, &revision, q, &profiles, |_| true)
+        .unwrap();
+    assert!(!hit);
+    assert_eq!(changed[0].agent, "qa");
+    profiles.insert("qa".into(), vec![]);
+    assert_eq!(
+        cache.recommend(&crew, &revision, q, &profiles, |_| true),
+        Err(RouteError::InvalidVector)
+    );
+}
