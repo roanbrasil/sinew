@@ -36,6 +36,7 @@
     html_favicon_url = "https://raw.githubusercontent.com/roanbrasil/sinew/main/docs/assets/logo-128.png"
 )]
 
+pub mod actor;
 mod checkpoint;
 mod command;
 pub mod durable;
