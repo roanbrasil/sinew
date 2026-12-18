@@ -3834,6 +3834,7 @@ dependencies = [
  "sinew-a2a",
  "sinew-checkpoint",
  "sinew-core",
+ "sinew-crew",
  "sinew-eval",
  "sinew-govern",
  "sinew-graph",
@@ -3902,6 +3903,16 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "trybuild",
+]
+
+[[package]]
+name = "sinew-crew"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
 ]
 
 [[package]]

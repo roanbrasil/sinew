@@ -5,6 +5,8 @@
 //! |---|---|
 //! | `sqlite` / `postgres` | `checkpoint`: durable checkpointers |
 //! | `rag` (`pgvector`, `qdrant`, `pdf`) | `rag`: embeddings, loaders, splitters, vector stores, retrievers |
+//! | `crew` | `crew`: named agents, task dependencies and review gates |
+//! | `crew-frontier` | Offline comparisons of agent profile sets on labeled tasks |
 //! | `harness` | `harness`: agent harness with built-in tools, subagents, permissions |
 //! | `tools` | `builtin_tools`: web search, web fetch, Wikipedia, calculator, date/time, HTTP requests, e-mail (all `sinew-tools` families) |
 //! | `memory` | `memory`: long-term memory across threads (extraction, dedup, recall; `MemoryHook` with `harness`) |
@@ -18,7 +20,7 @@
 //! | `macros` (default) | `#[sinew::tool]` and `tools!`: plain functions become tools; `prompt!` / `chat_prompt!`: templates checked at compile time |
 //! | `identity` | signed agent identity and authenticated messages between agents (`core::identity`, `graph::prebuilt::{MessageAuth, PeerAgentTool}`) |
 //! | `sqlite-cache`, `schemars` | persistent response cache; schemas from Rust types |
-//! | `full` | all of the above except Postgres-backed features and `govern-cedar` |
+//! | `full` | all of the above except Postgres-backed features, `crew-frontier` and `govern-cedar` |
 #![doc(
     html_logo_url = "https://raw.githubusercontent.com/roanbrasil/sinew/main/docs/assets/logo-128.png",
     html_favicon_url = "https://raw.githubusercontent.com/roanbrasil/sinew/main/docs/assets/logo-128.png"
@@ -37,6 +39,8 @@ pub use sinew_trace as trace;
 pub use sinew_a2a as a2a;
 #[cfg(any(feature = "sqlite", feature = "postgres"))]
 pub use sinew_checkpoint as checkpoint;
+#[cfg(feature = "crew")]
+pub use sinew_crew as crew;
 #[cfg(feature = "eval")]
 pub use sinew_eval as eval;
 #[cfg(feature = "govern")]

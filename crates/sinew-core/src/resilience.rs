@@ -58,6 +58,7 @@ pub struct RetryPolicy {
     pub jitter: bool,
     pub max_retry_after: Duration,
     retry_if: ErrorPredicate,
+    shared_budget: Option<Arc<AtomicU64>>,
 }
 
 impl std::fmt::Debug for RetryPolicy {
@@ -90,7 +91,33 @@ impl RetryPolicy {
             jitter: true,
             max_retry_after: Duration::from_secs(60),
             retry_if: Arc::new(Error::is_retryable),
+            shared_budget: None,
         }
+    }
+
+    /// Share additional attempts across clones of this policy. First attempts are free.
+    /// Create a fresh policy per logical operation. A scheduled retry consumes one unit.
+    pub fn with_shared_budget(mut self, retries: u64) -> Self {
+        self.shared_budget = Some(Arc::new(AtomicU64::new(retries)));
+        self
+    }
+
+    fn reserve_retry(&self) -> bool {
+        self.shared_budget.as_ref().is_none_or(|budget| {
+            let mut remaining = budget.load(Ordering::Relaxed);
+            while remaining > 0 {
+                match budget.compare_exchange_weak(
+                    remaining,
+                    remaining - 1,
+                    Ordering::Relaxed,
+                    Ordering::Relaxed,
+                ) {
+                    Ok(_) => return true,
+                    Err(actual) => remaining = actual,
+                }
+            }
+            false
+        })
     }
 
     pub fn with_initial_backoff(mut self, d: Duration) -> Self {
@@ -129,14 +156,19 @@ impl RetryPolicy {
         if let Some(d) = err.retry_after() {
             return d.min(self.max_retry_after);
         }
-        let base = self.initial_backoff.as_secs_f64() * self.multiplier.powi(attempt as i32);
+        let base = self.initial_backoff.as_secs_f64()
+            * self
+                .multiplier
+                .powi(i32::try_from(attempt).unwrap_or(i32::MAX));
         let base = base.min(self.max_backoff.as_secs_f64()).max(0.0);
         let secs = if self.jitter {
             base / 2.0 + random_unit() * base / 2.0
         } else {
             base
         };
-        Duration::from_secs_f64(secs)
+        Duration::try_from_secs_f64(secs)
+            .unwrap_or(self.max_backoff)
+            .min(self.max_backoff)
     }
 
     /// Runs `op` until it succeeds, fails with a non-retryable error or runs
@@ -150,7 +182,7 @@ impl RetryPolicy {
         loop {
             match op().await {
                 Ok(v) => return Ok(v),
-                Err(e) if self.should_retry(attempt, &e) => {
+                Err(e) if self.should_retry(attempt, &e) && self.reserve_retry() => {
                     tokio::time::sleep(self.delay(attempt, &e)).await;
                     attempt += 1;
                 }
@@ -642,6 +674,16 @@ mod tests {
     }
 
     #[test]
+    fn cloned_policies_share_one_retry_allowance() {
+        let policy = RetryPolicy::new(8).with_shared_budget(1);
+        let other = policy.clone();
+        assert!(policy.reserve_retry());
+        assert!(!other.reserve_retry());
+        assert!(!policy.reserve_retry());
+        assert!(RetryPolicy::default().reserve_retry());
+    }
+
+    #[test]
     fn backoff_grows_and_is_capped() {
         let p = RetryPolicy::new(10)
             .with_initial_backoff(Duration::from_millis(100))
@@ -651,6 +693,9 @@ mod tests {
         assert_eq!(p.delay(0, &e), Duration::from_millis(100));
         assert_eq!(p.delay(2, &e), Duration::from_millis(400));
         assert_eq!(p.delay(9, &e), Duration::from_millis(1000));
+        assert_eq!(p.delay(u32::MAX, &e), p.max_backoff);
+        let huge = p.clone().with_max_backoff(Duration::MAX);
+        assert_eq!(huge.delay(2048, &e), Duration::MAX);
         let j = p.with_jitter(true);
         for _ in 0..100 {
             let d = j.delay(1, &e);
