@@ -83,3 +83,7 @@ profiles with identical agent IDs. Hits count the first ranked agent, with
 alphabetical ordering for ties. This measures ranking before approval and
 threshold filtering. Check regressions even when total hits increase.
 No executor runs and the comparison never promotes a candidate.
+
+### Reusing a ranking
+
+Use one optional `routing::RouteCache` per trust boundary. Pass a `RouteRevision` with the tenant and model scope, task revision and capability revision. The cache compares the query and profile vectors too, so a hit still scans the vectors but avoids sorting and scoring. Supply only profiles the host may inspect. The eligibility callback must check current permissions and available capacity on every lookup. A hit may return no candidates. Ties remain suggestions for review. Recheck authority before executing any action.
