@@ -413,14 +413,14 @@ async fn rpc_handler(State(inner): State<Arc<Inner>>, body: Bytes) -> Response {
         }
     };
     let id = req.id.unwrap_or(Value::Null);
-    if req.jsonrpc.as_deref() != Some("2.0") {
-        return rpc_error(&id, RpcError::invalid_request("`jsonrpc` must be \"2.0\""));
-    }
     if !(id.is_string() || id.is_number()) {
         return rpc_error(
-            &id,
+            &Value::Null,
             RpcError::invalid_request("`id` must be a string or a number"),
         );
+    }
+    if req.jsonrpc.as_deref() != Some("2.0") {
+        return rpc_error(&id, RpcError::invalid_request("`jsonrpc` must be \"2.0\""));
     }
     let Some(m) = req.method else {
         return rpc_error(&id, RpcError::invalid_request("missing `method`"));
