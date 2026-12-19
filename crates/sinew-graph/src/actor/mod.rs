@@ -46,6 +46,10 @@
 //! ```
 
 mod supervisor;
+#[cfg(feature = "identity")]
+mod verified;
+#[cfg(feature = "identity")]
+pub use verified::{InboxError, VerifiedInbox, VerifiedText};
 
 use std::time::Duration;
 
