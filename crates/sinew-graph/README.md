@@ -38,3 +38,21 @@ How this crate fits with the others: [architecture guide](https://github.com/roa
 ## License
 
 Licensed under either of [Apache License, Version 2.0](https://github.com/roanbrasil/sinew/blob/main/LICENSE-APACHE) or [MIT license](https://github.com/roanbrasil/sinew/blob/main/LICENSE-MIT) at your option.
+
+## Authenticated supervised inboxes
+
+Enable the optional `identity` feature. Implement `Actor<Message = VerifiedText>` and register the factory with `SupervisorBuilder::verified_child`. Assign a unique recipient ID per deployment, tenant and role, and require a specific capability such as `audit:write`. Only share the returned `VerifiedInbox` with callers.
+
+```rust,ignore
+let (builder, inbox) = Supervisor::builder("root").verified_child(
+    "prod/acme/audit", 32, RestartPolicy::Permanent,
+    MessageVerifier::new(trust.clone()), "audit:write", AuditWorker::default,
+)?;
+let handle = builder.start().await;
+inbox.send(&credentials, "report ready".to_owned()).await?;
+handle.shutdown().await;
+```
+
+Use `deliver(&signed_message, text)` for an existing proof. The inbox reserves capacity, checks identity, recipient, text, freshness and replay, then checks the certified capability. The handler reads `sender()` and `content()`. Revocations on the shared trust store affect future admissions. Existing queued work is unaffected. A denied authenticated envelope may consume its nonce.
+
+Successful admission does not guarantee processing. The verifier stays with the handle across supervised worker restarts. Its replay memory is process-local. Use durable application idempotency for sensitive effects. Ordinary children keep their existing mailbox behavior. This API provides no network transport.
