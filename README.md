@@ -33,6 +33,8 @@ as one typed, async, low-latency workspace.
 | [`sinew-macros`](crates/sinew-macros) | — | `#[sinew::tool]`: functions become tools, with `#[state]` injection |
 | [`sinew`](crates/sinew) | umbrella | Re-exports and a `prelude`, with a feature per optional crate |
 
+[Architecture diagrams and integration boundaries](AGENT_ARCHITECTURE.md)
+
 ## Quick start
 
 Add it to any Rust project:
