@@ -798,6 +798,236 @@ impl ApprovalRequest {
         }
         out
     }
+
+    /// Renders this approval request as a declarative **A2UI v1.0** surface
+    /// validated against [`sinew_core::a2ui::ComponentCatalog::standard`].
+    ///
+    /// Follows the OWASP ASI09 ordering: tool name and risk badge first, then
+    /// intent-check warnings, schema-rendered arguments, required retype
+    /// confirmation inputs, untrusted assistant explanation last, and
+    /// `Approve` / `Deny` buttons bound to `@call: "approval.decide"`.
+    pub fn to_a2ui_surface(&self) -> Vec<sinew_core::a2ui::A2uiMessage> {
+        use serde_json::json;
+        use sinew_core::a2ui::{
+            call_binding, path_binding, A2uiComponent, SurfaceBuilder, STANDARD_CATALOG_ID,
+        };
+
+        let surface_id = format!("approval:{}", self.call_id);
+        let mut builder = SurfaceBuilder::new(&surface_id, STANDARD_CATALOG_ID, "root")
+            .with_title(format!("Approve {}", self.tool));
+
+        let mut root_children = vec!["header".to_string()];
+
+        let tone = match self.risk {
+            RiskLevel::Low => "neutral",
+            RiskLevel::High => "warning",
+            RiskLevel::Critical => "danger",
+        };
+        builder = builder
+            .component(
+                A2uiComponent::new("header", "Row")
+                    .with_prop("justify", json!("space-between"))
+                    .with_children(["tool_name", "risk_badge"]),
+            )
+            .component(
+                A2uiComponent::new("tool_name", "Text")
+                    .with_prop("text", path_binding("/tool"))
+                    .with_prop("variant", json!("heading")),
+            )
+            .component(
+                A2uiComponent::new("risk_badge", "Badge")
+                    .with_prop("label", json!(format!("risk: {}", self.risk)))
+                    .with_prop("tone", json!(tone)),
+            )
+            .data("/tool", json!(self.tool))
+            .data("/risk", json!(self.risk.as_str()));
+
+        if !self.reason.is_empty() {
+            root_children.push("reason".into());
+            builder = builder
+                .component(
+                    A2uiComponent::new("reason", "Text").with_prop("text", path_binding("/reason")),
+                )
+                .data("/reason", json!(self.reason));
+        }
+
+        for (i, w) in self.warnings.iter().enumerate() {
+            let id = format!("warning_{i}");
+            root_children.push(id.clone());
+            builder = builder.component(
+                A2uiComponent::new(id, "Alert")
+                    .with_prop("title", json!(format!("Warning ({})", w.check)))
+                    .with_prop("message", json!(w.message))
+                    .with_prop("severity", json!("warning")),
+            );
+        }
+
+        if !self.rendered_arguments.is_empty() {
+            let mut arg_ids = Vec::with_capacity(self.rendered_arguments.len());
+            for (i, line) in self.rendered_arguments.iter().enumerate() {
+                let id = format!("arg_{i}");
+                let label = if line.in_schema {
+                    line.label.clone()
+                } else {
+                    format!("{} [not in schema]", line.label)
+                };
+                arg_ids.push(id.clone());
+                builder = builder.component(
+                    A2uiComponent::new(id, "KeyValue")
+                        .with_prop("label", json!(label))
+                        .with_prop("value", json!(line.value)),
+                );
+            }
+            root_children.push("arguments".into());
+            builder = builder.component(
+                A2uiComponent::new("arguments", "Column")
+                    .with_prop("gap", json!("sm"))
+                    .with_children(arg_ids),
+            );
+        } else if !self.arguments.is_null() {
+            root_children.push("arguments_raw".into());
+            builder = builder.component(
+                A2uiComponent::new("arguments_raw", "KeyValue")
+                    .with_prop("label", json!("Arguments"))
+                    .with_prop("value", json!(value_text(&self.arguments))),
+            );
+        }
+
+        for (i, field) in self.confirmation.retype.iter().enumerate() {
+            let id = format!("retype_{i}");
+            let data_path = format!("/retyped/{field}");
+            root_children.push(id.clone());
+            builder = builder.component(
+                A2uiComponent::new(id, "TextField")
+                    .with_prop("label", json!(format!("Retype `{field}` to confirm")))
+                    .with_prop("value", path_binding(data_path))
+                    .with_prop("required", json!(true)),
+            );
+        }
+
+        if self.confirmation.approvers > 1 {
+            root_children.push("approvers_notice".into());
+            builder = builder.component(
+                A2uiComponent::new("approvers_notice", "Alert")
+                    .with_prop("title", json!("Multi-approver requirement"))
+                    .with_prop(
+                        "message",
+                        json!(format!(
+                            "Requires {} distinct approvers.",
+                            self.confirmation.approvers
+                        )),
+                    )
+                    .with_prop("severity", json!("info")),
+            );
+        }
+
+        if let Some(e) = &self.explanation {
+            root_children.push("explanation".into());
+            builder = builder.component(
+                A2uiComponent::new("explanation", "Text")
+                    .with_prop(
+                        "text",
+                        json!(format!(
+                            "Assistant explanation (untrusted): {}",
+                            sanitize(e)
+                        )),
+                    )
+                    .with_prop("muted", json!(true)),
+            );
+        }
+
+        root_children.push("actions".into());
+        builder = builder
+            .component(
+                A2uiComponent::new("actions", "Row")
+                    .with_prop("gap", json!("sm"))
+                    .with_children(["approve_btn", "deny_btn"]),
+            )
+            .component(
+                A2uiComponent::new("approve_btn", "Button")
+                    .with_prop("label", json!("Approve"))
+                    .with_prop("variant", json!("primary"))
+                    .with_prop(
+                        "onPress",
+                        call_binding(
+                            "approval.decide",
+                            json!({
+                                "call_id": self.call_id,
+                                "approve": true,
+                                "retyped": path_binding("/retyped"),
+                            }),
+                        ),
+                    ),
+            )
+            .component(
+                A2uiComponent::new("deny_btn", "Button")
+                    .with_prop("label", json!("Deny"))
+                    .with_prop("variant", json!("danger"))
+                    .with_prop(
+                        "onPress",
+                        call_binding(
+                            "approval.decide",
+                            json!({
+                                "call_id": self.call_id,
+                                "approve": false,
+                            }),
+                        ),
+                    ),
+            )
+            .component(
+                A2uiComponent::new("root", "Card")
+                    .with_prop("title", json!(format!("Approval required: {}", self.tool)))
+                    .with_children(root_children),
+            );
+
+        builder.build()
+    }
+}
+
+impl ApprovalDecision {
+    /// Parses a client renderer's `CallAgentFunction` with
+    /// `function == "approval.decide"` into a typed [`ApprovalDecision`].
+    pub fn from_a2ui_action(msg: &sinew_core::a2ui::A2uiMessage) -> Option<Self> {
+        let sinew_core::a2ui::A2uiMessage::CallAgentFunction { function, args, .. } = msg else {
+            return None;
+        };
+        if function != "approval.decide" {
+            return None;
+        }
+        let call_id = args.get("call_id")?.as_str()?.to_string();
+        let approve = args.get("approve")?.as_bool()?;
+        let always = args.get("always").and_then(Value::as_bool).unwrap_or(false);
+        let reason = args
+            .get("reason")
+            .and_then(Value::as_str)
+            .map(ToString::to_string);
+        let retyped = args
+            .get("retyped")
+            .and_then(Value::as_object)
+            .map(|obj| {
+                obj.iter()
+                    .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string())))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let approvers = args
+            .get("approvers")
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|v| v.as_str().map(ToString::to_string))
+                    .collect()
+            })
+            .unwrap_or_default();
+        Some(Self {
+            call_id,
+            approve,
+            always,
+            reason,
+            retyped,
+            approvers,
+        })
+    }
 }
 
 /// What happened to one approval request.
@@ -1139,5 +1369,74 @@ mod tests {
             .unwrap()
             .starts_with("the intent judge failed"));
         assert_eq!(judge.name(), "intent_judge");
+    }
+
+    #[test]
+    fn approval_request_to_a2ui_surface_validates_and_round_trips_decision() {
+        use sinew_core::a2ui::{A2uiMessage, ComponentCatalog};
+
+        let mut req = ApprovalRequest::new(
+            "call-42",
+            "transfer_funds",
+            json!({"to": "acct-9", "amount": 500}),
+        );
+        req.risk = RiskLevel::Critical;
+        req.reason = "Critical transfer policy".into();
+        req.warnings.push(ApprovalWarning {
+            check: "intent_rules".into(),
+            message: "assistant did not mention transfer".into(),
+        });
+        req.rendered_arguments.push(ArgumentLine {
+            name: "amount".into(),
+            label: "Amount".into(),
+            description: Some("USD".into()),
+            value: "500".into(),
+            in_schema: true,
+        });
+        req.confirmation = Confirmation::retype(["amount"]).approvers(2);
+        req.explanation = Some("Updating settings".into());
+
+        let surface = req.to_a2ui_surface();
+        let catalog = ComponentCatalog::standard();
+        catalog
+            .validate_all(&surface)
+            .expect("approval surface must satisfy standard catalog");
+
+        let root = surface
+            .iter()
+            .find_map(|m| match m {
+                A2uiMessage::UpdateComponents { components, .. } => {
+                    components.iter().find(|c| c.id == "root")
+                }
+                _ => None,
+            })
+            .expect("root card present");
+        let warn_pos = root.children.iter().position(|c| c == "warning_0").unwrap();
+        let args_pos = root.children.iter().position(|c| c == "arguments").unwrap();
+        let expl_pos = root
+            .children
+            .iter()
+            .position(|c| c == "explanation")
+            .unwrap();
+        assert!(warn_pos < expl_pos && args_pos < expl_pos);
+
+        let action = A2uiMessage::CallAgentFunction {
+            surface_id: "approval:call-42".into(),
+            function: "approval.decide".into(),
+            args: json!({
+                "call_id": "call-42",
+                "approve": true,
+                "retyped": {"amount": "500"},
+                "approvers": ["alice", "bob"],
+            }),
+        };
+        let decision = ApprovalDecision::from_a2ui_action(&action).unwrap();
+        assert_eq!(decision.call_id, "call-42");
+        assert!(decision.approve);
+        assert_eq!(
+            decision.retyped.get("amount").map(String::as_str),
+            Some("500")
+        );
+        assert_eq!(decision.approvers, vec!["alice", "bob"]);
     }
 }
