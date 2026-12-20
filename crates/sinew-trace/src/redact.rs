@@ -165,6 +165,7 @@ struct Compiled {
     /// `None` when no value rule is enabled.
     set: Option<RegexSet>,
     rules: Vec<Rule>,
+    custom: std::ops::Range<usize>,
 }
 
 #[derive(Debug, Clone)]
@@ -392,6 +393,7 @@ impl Redactor {
                     patterns.push((*src).to_string());
                 }
             }
+            let custom = rules.len()..rules.len() + self.custom.len();
             for c in &self.custom {
                 rules.push(Rule {
                     regex: c.regex.clone(),
@@ -427,7 +429,7 @@ impl Redactor {
             } else {
                 RegexSet::new(&patterns).ok()
             };
-            Compiled { set, rules }
+            Compiled { set, rules, custom }
         })
     }
 
@@ -439,23 +441,29 @@ impl Redactor {
             return Cow::Borrowed(text);
         }
         let mut out = Cow::Borrowed(text);
-        match &c.set {
-            Some(set) => {
-                let hits = set.matches(text);
-                if !hits.matched_any() {
-                    return out;
+        // Recompute the prefilter after edits. A mask can create a word
+        // boundary, e.g. between an email suffix and a phone number.
+        for pass in 0..4 {
+            let hits = c.set.as_ref().map(|set| set.matches(&out));
+            if hits.as_ref().is_some_and(|h| !h.matched_any()) {
+                return out;
+            }
+            let mut changed = false;
+            for (i, rule) in c.rules.iter().enumerate() {
+                // User regexes can match their own replacement. Apply only once.
+                if pass > 0 && c.custom.contains(&i) {
+                    continue;
                 }
-                for i in hits.iter() {
-                    apply_rule(&c.rules[i], &mut out);
+                if hits.as_ref().is_none_or(|h| h.matched(i)) {
+                    changed |= apply_rule(rule, &mut out);
                 }
             }
-            None => {
-                for rule in &c.rules {
-                    apply_rule(rule, &mut out);
-                }
+            if !changed {
+                return out;
             }
         }
-        out
+        // Do not leak a partially masked value if the work budget runs out.
+        Cow::Owned(placeholder("value"))
     }
 
     /// Redacts a JSON value in place. The value is treated as the root of
@@ -557,14 +565,18 @@ fn path_matches(pattern: &[PathPattern], path: &[Seg<'_>]) -> bool {
         })
 }
 
-fn apply_rule(rule: &Rule, out: &mut Cow<'_, str>) {
+fn apply_rule(rule: &Rule, out: &mut Cow<'_, str>) -> bool {
     let replaced = match rule.apply(out) {
         Cow::Owned(s) => Some(s),
         Cow::Borrowed(_) => None,
     };
     if let Some(s) = replaced {
-        *out = Cow::Owned(s);
+        if s != out.as_ref() {
+            *out = Cow::Owned(s);
+            return true;
+        }
     }
+    false
 }
 
 #[cfg(test)]
@@ -575,6 +587,16 @@ mod tests {
 
     fn r() -> Redactor {
         Redactor::new()
+    }
+
+    #[test]
+    fn adjacent_phone_is_masked_after_email() {
+        let r = Redactor::new().phones(true);
+        let masked = r.redact_str("contact a.b@example.co111 1111 1111");
+        assert_eq!(masked, "contact [REDACTED:email][REDACTED:phone]");
+        assert_eq!(r.redact_str(&masked), masked);
+        let custom = Redactor::new().pattern("ticket", "ticket").unwrap();
+        assert_eq!(custom.redact_str("ticket"), "[REDACTED:ticket]");
     }
 
     #[test]

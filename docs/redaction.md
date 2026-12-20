@@ -79,6 +79,16 @@ For each string, the rules run in this order: secrets, custom patterns, e-mail, 
 Field rules and the allow-list are checked first, while walking the JSON tree: an allowed path
 is skipped entirely, and a masked field is replaced without scanning its content.
 
+An edit can expose another match. For example, masking an email may reveal
+a phone number immediately after the domain. After a change the tracer scans
+the new text again with the enabled built-in rules. Each custom expression
+runs at most once per call because it can match its own replacement. Choose
+custom patterns that ignore their placeholders if you process the output again.
+
+A fourth consecutive pass that still changes the text replaces the entire
+string with `[REDACTED:value]`. This bounds work on overlapping inputs at the
+cost of dropping surrounding context. Other JSON fields remain independent.
+
 ## Cost
 
 Regular expressions are compiled once per `Redactor`, on first use. Each string is checked

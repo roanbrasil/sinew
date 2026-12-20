@@ -36,6 +36,17 @@ fn recorder() -> (Arc<Mutex<Vec<GuardEvent>>>, GuardObserver) {
 // ---------------------------------------------------------------- guards
 
 #[test]
+fn redacts_card_exposed_by_a_phone_mask() {
+    let mut r = PiiRedactor::new();
+    let text = "+5555555555554 5555 5556 4444";
+    let masked = r.redact(text);
+    assert_eq!(masked, "+[REDACTED_CARD] [REDACTED_PHONE]");
+    assert_eq!(r.redact(&masked), masked);
+    r.cards = false;
+    assert_eq!(r.redact(text), "+5555555555554 [REDACTED_PHONE]");
+}
+
+#[test]
 fn redacts_pii() {
     let r = PiiRedactor::new();
     let out = r.redact(
