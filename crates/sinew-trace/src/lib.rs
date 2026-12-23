@@ -342,7 +342,7 @@ pub async fn traced_chat<M: ChatModel + ?Sized>(
     match model.chat(request).await {
         Ok(resp) => {
             run.set_usage(resp.usage.input_tokens, resp.usage.output_tokens);
-            set_cache_usage(&mut run, &resp.usage);
+            set_cache_usage(&mut run, &resp.model, &resp.usage);
             run.set_metadata("model", json!(resp.model));
             run.finish(json!(resp.message));
             Ok(resp)
@@ -394,7 +394,7 @@ where
     match result {
         Ok(resp) => {
             run.set_usage(resp.usage.input_tokens, resp.usage.output_tokens);
-            set_cache_usage(&mut run, &resp.usage);
+            set_cache_usage(&mut run, &resp.model, &resp.usage);
             run.set_metadata("model", json!(resp.model));
             run.set_metadata("streamed_chunks", json!(chunks));
             if let Some(t) = ttft_ms {
@@ -410,17 +410,23 @@ where
     }
 }
 
-/// Records prompt-cache token counts the provider reported (read by
-/// [`metrics::MetricsSink`] and cost estimates).
-fn set_cache_usage(run: &mut RunHandle, usage: &sinew_core::Usage) {
+/// Records prompt-cache token counts, hit ratio, and estimated USD savings the
+/// provider reported (read by [`metrics::MetricsSink`] and cost estimates).
+fn set_cache_usage(run: &mut RunHandle, model: &str, usage: &sinew_core::Usage) {
     if usage.cached_input_tokens > 0 {
         run.set_metadata("cached_input_tokens", json!(usage.cached_input_tokens));
+        run.set_metadata("cache_hit_ratio", json!(usage.cache_hit_ratio()));
     }
     if usage.cache_creation_input_tokens > 0 {
         run.set_metadata(
             "cache_creation_input_tokens",
             json!(usage.cache_creation_input_tokens),
         );
+    }
+    if usage.cached_input_tokens > 0 || usage.cache_creation_input_tokens > 0 {
+        if let Some(savings) = usage.cache_savings(model) {
+            run.set_metadata("cache_savings_usd", json!(savings));
+        }
     }
 }
 

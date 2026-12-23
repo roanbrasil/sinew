@@ -47,6 +47,11 @@ pub struct ChatRequest {
     pub tool_choice: Option<ToolChoice>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub response_format: Option<ResponseFormat>,
+    /// Optional cross-provider prompt cache routing key (e.g. OpenAI
+    /// `prompt_cache_key`). Requests sharing a static prefix and routing key
+    /// are routed to the same cache shard.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_cache_key: Option<String>,
 }
 
 impl From<Vec<Message>> for ChatRequest {
@@ -102,6 +107,10 @@ impl ChatRequest {
         self.response_format = Some(format);
         self
     }
+    pub fn with_prompt_cache_key(mut self, key: impl Into<String>) -> Self {
+        self.prompt_cache_key = Some(key.into());
+        self
+    }
 }
 
 /// Token counts for one response (or a sum of several).
@@ -148,6 +157,24 @@ impl Usage {
     /// or `None` when the model is unknown (local models, new releases).
     pub fn cost(&self, model: &str) -> Option<f64> {
         crate::pricing::price_for(model).map(|p| p.cost(self))
+    }
+
+    /// Fraction of prompt input tokens served from the provider's prompt cache
+    /// (`cached_input_tokens / input_tokens`), in `0.0..=1.0`. Returns `0.0`
+    /// when `input_tokens == 0`.
+    pub fn cache_hit_ratio(&self) -> f64 {
+        if self.input_tokens == 0 {
+            return 0.0;
+        }
+        let cached = self.cached_input_tokens.min(self.input_tokens);
+        f64::from(cached) / f64::from(self.input_tokens)
+    }
+
+    /// Estimated net USD saved by prompt caching relative to uncached input
+    /// pricing for `model` (positive when cache read discounts exceed any
+    /// cache write surcharge), or `None` when the model is unknown.
+    pub fn cache_savings(&self, model: &str) -> Option<f64> {
+        crate::pricing::price_for(model).map(|p| p.cache_savings(self))
     }
 }
 

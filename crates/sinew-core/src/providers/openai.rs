@@ -252,6 +252,9 @@ pub(crate) fn encode_request(model: &str, req: &ChatRequest) -> Value {
         }
         None => {}
     }
+    if let Some(key) = &req.prompt_cache_key {
+        body["prompt_cache_key"] = json!(key);
+    }
     body
 }
 
@@ -616,5 +619,10 @@ data: [DONE]
         assert!(encode_stream_request("m", &req, false)
             .get("stream_options")
             .is_none());
+        assert!(body.get("prompt_cache_key").is_none());
+
+        let keyed = req.with_prompt_cache_key("sinew-prefix-1234");
+        let keyed_body = encode_request("m", &keyed);
+        assert_eq!(keyed_body["prompt_cache_key"], "sinew-prefix-1234");
     }
 }

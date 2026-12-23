@@ -47,6 +47,7 @@
 //! See the [context engineering guide](https://github.com/roanbrasil/sinew/blob/main/docs/context.md)
 //! for when to use each strategy.
 
+mod cache_layout;
 mod counter;
 mod pairing;
 mod policy;
@@ -60,6 +61,10 @@ use async_trait::async_trait;
 
 use crate::{Message, Result};
 
+pub use cache_layout::{
+    canonicalize_tool_specs, CacheBustDetector, CacheBustReason, CacheBustReport, CacheBustStats,
+    CacheFirstLayout,
+};
 pub use counter::{EstimateCounter, TokenCounter};
 pub use pairing::{check_tool_pairing, drop_unpaired_tool_messages, message_groups, PairingError};
 pub use policy::{ContextPolicy, ContextReport};

@@ -62,6 +62,19 @@ impl ModelPrice {
             + f64::from(written) * self.cache_write.unwrap_or(self.input) / m
             + f64::from(usage.output_tokens) * self.output / m
     }
+
+    /// Net USD saved by prompt caching compared to paying the uncached `input`
+    /// rate for all `usage.input_tokens`.
+    ///
+    /// Positive when cache read discounts outweigh any cache write surcharge;
+    /// may be negative on a cold cache-write turn (e.g. Anthropic's 1.25x
+    /// write price) before subsequent hits amortize it.
+    pub fn cache_savings(&self, usage: &Usage) -> f64 {
+        let m = 1_000_000.0;
+        let uncached_total = f64::from(usage.input_tokens) * self.input / m
+            + f64::from(usage.output_tokens) * self.output / m;
+        uncached_total - self.cost(usage)
+    }
 }
 
 /// Anthropic: cache reads cost 10% of input, 5-minute cache writes 125%.
@@ -305,5 +318,21 @@ mod tests {
         assert_eq!(estimate_tokens(""), 0);
         let n = estimate_tokens("The quick brown fox jumps over the lazy dog.");
         assert!((9..=14).contains(&n), "{n}");
+    }
+
+    #[test]
+    fn cache_hit_ratio_and_savings() {
+        assert_eq!(Usage::default().cache_hit_ratio(), 0.0);
+        let u = Usage {
+            input_tokens: 1_000_000,
+            output_tokens: 100_000,
+            cached_input_tokens: 800_000,
+            ..Default::default()
+        };
+        assert!((u.cache_hit_ratio() - 0.8).abs() < 1e-9);
+        // gpt-5: input 1.25/M, cached 0.125/M => 0.8M * (1.25 - 0.125) = 0.90 USD saved
+        let saved = u.cache_savings("gpt-5").unwrap();
+        assert!((saved - 0.9).abs() < 1e-9, "{saved}");
+        assert!(u.cache_savings("unknown-local-model").is_none());
     }
 }

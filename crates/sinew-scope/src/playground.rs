@@ -639,6 +639,7 @@ async fn plan(state: &AppState, req: RunRequest) -> Result<Plan, ApiError> {
         max_tokens,
         tool_choice: None,
         response_format: req.response_format.clone(),
+        prompt_cache_key: None,
     };
     let inputs = json!({
         "messages": messages,
