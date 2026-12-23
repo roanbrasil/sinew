@@ -96,33 +96,48 @@ impl PiiRedactor {
 
     /// Returns the redacted text.
     pub fn redact(&self, text: &str) -> String {
-        let mut out = text.to_string();
-        if self.emails {
-            out = EMAIL.replace_all(&out, "[REDACTED_EMAIL]").into_owned();
-        }
-        if self.cards {
-            out = CARD
-                .replace_all(&out, |c: &Captures<'_>| {
-                    if patterns::is_card_number(&c[0]) {
-                        "[REDACTED_CARD]".to_string()
-                    } else {
-                        c[0].to_string()
+        let mut out = if self.emails {
+            EMAIL.replace_all(text, "[REDACTED_EMAIL]").into_owned()
+        } else {
+            text.to_owned()
+        };
+        // A phone mask can expose the end of a previously invalid card candidate.
+        // Bound work even on long chains of overlapping numbers.
+        for _ in 0..4 {
+            let mut changed = false;
+            for (enabled, regex, valid, mask) in [
+                (
+                    self.cards,
+                    &*CARD,
+                    patterns::is_card_number as fn(&str) -> bool,
+                    "[REDACTED_CARD]",
+                ),
+                (
+                    self.phones,
+                    &*PHONE,
+                    patterns::is_phone_number,
+                    "[REDACTED_PHONE]",
+                ),
+            ] {
+                if enabled {
+                    let next = regex.replace_all(&out, |c: &Captures<'_>| {
+                        if valid(&c[0]) {
+                            changed = true;
+                            mask.to_owned()
+                        } else {
+                            c[0].to_owned()
+                        }
+                    });
+                    if let std::borrow::Cow::Owned(value) = next {
+                        out = value;
                     }
-                })
-                .into_owned();
+                }
+            }
+            if !changed {
+                return out;
+            }
         }
-        if self.phones {
-            out = PHONE
-                .replace_all(&out, |c: &Captures<'_>| {
-                    if patterns::is_phone_number(&c[0]) {
-                        "[REDACTED_PHONE]".to_string()
-                    } else {
-                        c[0].to_string()
-                    }
-                })
-                .into_owned();
-        }
-        out
+        "[REDACTED_PII]".to_owned()
     }
 }
 

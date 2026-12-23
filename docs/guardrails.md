@@ -54,6 +54,12 @@ The PII and secret patterns are the ones trace redaction uses; they are public i
 The pattern-based guardrails are heuristics. They catch common shapes and phrasings, not every case:
 combine them with least-privilege tools and approvals ([Production](production.md#3-agents-that-stay-inside-the-lines)).
 
+Masking a phone can expose a card number that was part of a longer digit
+sequence. After email masking, `PiiRedactor` repeats the enabled numeric
+rules until the result stops changing. If all four passes change the text,
+the guard returns `[REDACTED_PII]` for the whole string. Test adjacent values
+and check that a second call leaves the masked text unchanged.
+
 ### LLM judge
 
 ```rust
