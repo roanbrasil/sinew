@@ -37,6 +37,7 @@
 )]
 
 pub mod actor;
+pub mod bpmn;
 mod checkpoint;
 mod command;
 pub mod durable;
