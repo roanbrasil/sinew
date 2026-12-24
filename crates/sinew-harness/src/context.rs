@@ -76,6 +76,21 @@ pub struct CompactionInfo {
     pub tokens_after: usize,
 }
 
+impl CompactionInfo {
+    /// Builds a [`CompactionInfo`] from a [`sinew_core::context::ContextReport`]
+    /// so pluggable `ContextPolicy` runs emit the same compaction telemetry.
+    pub fn from_report(
+        report: &sinew_core::context::ContextReport,
+        messages_before: usize,
+    ) -> Self {
+        Self {
+            removed_messages: messages_before.saturating_sub(report.messages.len()),
+            tokens_before: report.tokens_before,
+            tokens_after: report.tokens_after,
+        }
+    }
+}
+
 /// Header of the message that replaces compacted history.
 pub const SUMMARY_HEADER: &str =
     "Summary of the earlier conversation (older turns were compacted):";
