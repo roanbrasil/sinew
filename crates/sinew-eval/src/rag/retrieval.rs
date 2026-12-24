@@ -23,6 +23,35 @@ fn is_relevant(id: &str, relevant: &[&str]) -> bool {
     relevant.contains(&id)
 }
 
+/// Share of non-empty sentences in `answer` that carry an inline bracketed
+/// citation marker (e.g. `[1]`, `[doc-2]`). Returns `1.0` for empty input.
+///
+/// ```
+/// use sinew_eval::rag::citation_recall;
+/// assert_eq!(citation_recall("Earth orbits the Sun [1]. Water boils at 100C."), 0.5);
+/// ```
+pub fn citation_recall(answer: &str) -> f64 {
+    let sentences: Vec<&str> = answer
+        .split(['.', '!', '?'])
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
+    if sentences.is_empty() {
+        return 1.0;
+    }
+    let cited = sentences
+        .iter()
+        .filter(|s| {
+            if let Some(start) = s.find('[') {
+                s[start + 1..].find(']').is_some_and(|end| end > 0)
+            } else {
+                false
+            }
+        })
+        .count();
+    cited as f64 / sentences.len() as f64
+}
+
 /// 1 when at least one relevant id is among the first `k` retrieved, else 0.
 ///
 /// ```

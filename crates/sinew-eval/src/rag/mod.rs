@@ -63,7 +63,8 @@ use crate::{as_text, EvalInput, Evaluator, Score};
 pub use embedding::AnswerSimilarity;
 pub use judge::{AnswerRelevance, CitationAccuracy, ContextPrecision, ContextRecall, Faithfulness};
 pub use retrieval::{
-    hit_rate_at_k, ndcg_at_k, precision_at_k, recall_at_k, reciprocal_rank, RetrievalMetric,
+    citation_recall, hit_rate_at_k, ndcg_at_k, precision_at_k, recall_at_k, reciprocal_rank,
+    RetrievalMetric,
 };
 pub use testset::{QuestionType, SyntheticExample, Testset, TestsetGenerator};
 
