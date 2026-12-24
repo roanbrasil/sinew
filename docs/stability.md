@@ -32,7 +32,7 @@ by Cargo.
 
 ### Pre-1.0 (`0.x.y`)
 
-- While the workspace is on `0.1.0`, breaking changes may land in minor
+- While the workspace is on `0.x`, breaking changes may land in minor
   versions (`0.x.0`).
 - Patch releases (`0.x.y`) contain only backwards-compatible bug fixes,
   documentation updates, and internal improvements.
