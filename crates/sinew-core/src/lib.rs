@@ -15,6 +15,7 @@
 extern crate self as sinew_core;
 
 pub mod a2ui;
+pub mod test_time;
 pub mod batch;
 pub mod cache;
 pub mod context;
