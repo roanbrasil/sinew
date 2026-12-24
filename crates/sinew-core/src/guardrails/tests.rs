@@ -36,6 +36,17 @@ fn recorder() -> (Arc<Mutex<Vec<GuardEvent>>>, GuardObserver) {
 // ---------------------------------------------------------------- guards
 
 #[test]
+fn redacts_secret_exposed_by_another_secret_mask() {
+    // Google keys have a fixed length, so the Groq key right after one has no
+    // word boundary until the first is masked.
+    let google = format!("AIza{}", "a".repeat(35));
+    let groq = format!("gsk_{}", "b".repeat(24));
+    let masked = SecretRedactor::new().redact(&format!("{google}{groq}"));
+    assert_eq!(masked, "[REDACTED_SECRET][REDACTED_SECRET]");
+    assert!(!SecretRedactor::contains_secret(&masked));
+}
+
+#[test]
 fn redacts_card_exposed_by_a_phone_mask() {
     let mut r = PiiRedactor::new();
     let text = "+5555555555554 5555 5556 4444";

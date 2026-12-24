@@ -50,10 +50,11 @@
 use std::{
     borrow::Cow,
     fmt,
+    ops::Range,
     sync::{LazyLock, OnceLock},
 };
 
-use regex::{Captures, Regex, RegexSet};
+use regex::{Captures, NoExpand, Regex, RegexSet};
 use serde_json::Value;
 
 use crate::Run;
@@ -121,6 +122,9 @@ impl std::error::Error for InvalidPattern {}
 enum Action {
     /// Replace the whole match with the placeholder.
     Mask(String),
+    /// Replace the match with the placeholder, unless it is empty or lies
+    /// inside a placeholder.
+    Custom(String),
     /// Keep capture group 1, then a space and the placeholder.
     KeepPrefix(String),
     /// Replace only matches that pass [`is_card_number`].
@@ -136,9 +140,28 @@ struct Rule {
 }
 
 impl Rule {
-    fn apply<'t>(&self, text: &'t str) -> Cow<'t, str> {
+    fn apply<'t>(&self, text: &'t str, placeholders: &[String]) -> Cow<'t, str> {
         match &self.action {
-            Action::Mask(p) => self.regex.replace_all(text, p.as_str()),
+            Action::Mask(p) => self.regex.replace_all(text, NoExpand(p)),
+            Action::Custom(p) => {
+                let masked: Vec<Range<usize>> = placeholders
+                    .iter()
+                    .flat_map(|known| text.match_indices(known.as_str()))
+                    .map(|(start, known)| start..start + known.len())
+                    .collect();
+                self.regex.replace_all(text, |c: &Captures<'_>| {
+                    let found = c.get(0).unwrap().range();
+                    let skip = found.is_empty()
+                        || masked
+                            .iter()
+                            .any(|m| m.start <= found.start && found.end <= m.end);
+                    if skip {
+                        c[0].to_string()
+                    } else {
+                        p.clone()
+                    }
+                })
+            }
             Action::KeepPrefix(p) => self
                 .regex
                 .replace_all(text, |c: &Captures<'_>| format!("{} {p}", &c[1])),
@@ -165,7 +188,8 @@ struct Compiled {
     /// `None` when no value rule is enabled.
     set: Option<RegexSet>,
     rules: Vec<Rule>,
-    custom: std::ops::Range<usize>,
+    /// Every placeholder these rules can write.
+    placeholders: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -320,7 +344,8 @@ impl Redactor {
 
     /// Adds a custom regular expression; matches become `[REDACTED:<label>]`.
     /// Custom rules run after the `secret` rule and before `email`, `card`
-    /// and `phone`.
+    /// and `phone`, and again if another mask changes the text. They skip empty
+    /// matches and text inside a placeholder.
     pub fn pattern(
         mut self,
         label: impl Into<String>,
@@ -393,11 +418,10 @@ impl Redactor {
                     patterns.push((*src).to_string());
                 }
             }
-            let custom = rules.len()..rules.len() + self.custom.len();
             for c in &self.custom {
                 rules.push(Rule {
                     regex: c.regex.clone(),
-                    action: Action::Mask(placeholder(&c.label)),
+                    action: Action::Custom(placeholder(&c.label)),
                 });
                 patterns.push(c.regex.as_str().to_string());
             }
@@ -429,7 +453,16 @@ impl Redactor {
             } else {
                 RegexSet::new(&patterns).ok()
             };
-            Compiled { set, rules, custom }
+            let placeholders = ["secret", "email", "card", "phone", "field", "value"]
+                .into_iter()
+                .chain(self.custom.iter().map(|c| c.label.as_str()))
+                .map(placeholder)
+                .collect();
+            Compiled {
+                set,
+                rules,
+                placeholders,
+            }
         })
     }
 
@@ -443,19 +476,15 @@ impl Redactor {
         let mut out = Cow::Borrowed(text);
         // Recompute the prefilter after edits. A mask can create a word
         // boundary, e.g. between an email suffix and a phone number.
-        for pass in 0..4 {
+        for _ in 0..4 {
             let hits = c.set.as_ref().map(|set| set.matches(&out));
             if hits.as_ref().is_some_and(|h| !h.matched_any()) {
                 return out;
             }
             let mut changed = false;
             for (i, rule) in c.rules.iter().enumerate() {
-                // User regexes can match their own replacement. Apply only once.
-                if pass > 0 && c.custom.contains(&i) {
-                    continue;
-                }
                 if hits.as_ref().is_none_or(|h| h.matched(i)) {
-                    changed |= apply_rule(rule, &mut out);
+                    changed |= apply_rule(rule, &c.placeholders, &mut out);
                 }
             }
             if !changed {
@@ -565,8 +594,8 @@ fn path_matches(pattern: &[PathPattern], path: &[Seg<'_>]) -> bool {
         })
 }
 
-fn apply_rule(rule: &Rule, out: &mut Cow<'_, str>) -> bool {
-    let replaced = match rule.apply(out) {
+fn apply_rule(rule: &Rule, placeholders: &[String], out: &mut Cow<'_, str>) -> bool {
+    let replaced = match rule.apply(out, placeholders) {
         Cow::Owned(s) => Some(s),
         Cow::Borrowed(_) => None,
     };
@@ -597,6 +626,31 @@ mod tests {
         assert_eq!(r.redact_str(&masked), masked);
         let custom = Redactor::new().pattern("ticket", "ticket").unwrap();
         assert_eq!(custom.redact_str("ticket"), "[REDACTED:ticket]");
+    }
+
+    #[test]
+    fn custom_rule_sees_a_value_exposed_by_another_mask() {
+        // The digits have no word boundary until the e-mail before them is masked.
+        let r = Redactor::new().pattern("account", r"\b\d{6}\b").unwrap();
+        let masked = r.redact_str("ana@example.com123456").into_owned();
+        assert_eq!(masked, "[REDACTED:email][REDACTED:account]");
+        assert_eq!(r.redact_str(&masked), masked);
+    }
+
+    #[test]
+    fn custom_rules_leave_placeholders_alone() {
+        for pattern in [r"\w+", ".", "a*", "REDACTED", r"\S+@\S+|\w+"] {
+            let r = Redactor::new().pattern("x", pattern).unwrap();
+            let once = r.redact_str("mail ana@example.com now").into_owned();
+            assert!(!once.contains("[REDACTED:value]"), "{pattern}: {once}");
+            assert_eq!(r.redact_str(&once), once, "{pattern}");
+        }
+        // Text that only looks like a placeholder is still redacted.
+        let r = Redactor::new().pattern("name", "hunter2").unwrap();
+        assert_eq!(
+            r.redact_str("[REDACTED:hunter2]"),
+            "[REDACTED:[REDACTED:name]]"
+        );
     }
 
     #[test]

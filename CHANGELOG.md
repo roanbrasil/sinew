@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- `SecretRedactor` left a secret in clear text when it directly followed another one, such as a Groq key right after a Google key. It now checks the text again after masking.
+- `sinew_trace::Redactor` missed a custom pattern match that only appeared after another rule masked the text before it, such as an account number right after an e-mail address. Custom patterns now run again after each change. They no longer rewrite text inside placeholders or replace empty matches.
+
 ## [0.2.0] - 2026-12-23
 
 ### Added
