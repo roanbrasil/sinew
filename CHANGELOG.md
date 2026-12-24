@@ -6,8 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-23
 
 ### Added
+
+- Actor runtime and supervision trees in `sinew-graph`, module `actor` (#225, #239), with capability-scoped mailboxes for verified agents behind the `identity` feature (#241).
+- BPMN 2.0 core model, validator and Mermaid exporter in `sinew-graph`, module `bpmn` (#252). It does not compile or run processes yet (#220).
+- DMN decision tables with a FEEL unary test evaluator in `sinew_core::dmn`, and `DmnPolicy` in `sinew-govern` (#229).
+- Test-time compute scaling and verifier ensembles in `sinew_core::test_time` (#251).
+- A2UI v1.0 surfaces with a catalog validator in `sinew_core::a2ui`, and approval surfaces in `sinew-harness` (#246).
+- Cache-first prompt layout, `prompt_cache_key` for OpenAI-compatible providers and cache-hit telemetry (#245).
+- `PruneSupersededTools` trajectory pruner and `DeferredToolBox` in `sinew-core` (#230).
+- `sinew-eval`: G-Eval, DMN, schema and PII assertions, verifier ensembles, pass@k and pass^k, regression gates and a matrix runner (#231).
+- New crate `sinew-domain` (optional `domain` feature on `sinew`) for bounded context contracts, with Domain Studio and Eval Lab in `sinew-scope` (#234, #255).
+- `sinew-govern`: `AskSource` identifies which part of the control plane asked for approval (#253), human answers are reported as `DecisionEvent`s (#213), and `ControlPlaneGate` accepts a per-request identity resolver (#214).
+- `ToolVetter::async_guardrail` and `vet_async` (#212).
+- API stability, semver and MSRV policy: [docs/stability.md](docs/stability.md) (#248).
 - Crew can rank agents using embeddings, delegate tasks for review and compare profile sets offline with the optional `crew-frontier` feature.
 - Added [Sinew Crew](crates/sinew-crew) for task dependencies, review gates and resumable agent coordination. Use the crate directly or enable the optional `crew` feature.
 
@@ -55,6 +69,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `sinew-harness`: `auto_approve` no longer bypasses an Ask verdict from the control plane (#211).
+- PII next to a value that was just masked is checked again, in guardrails and trace redaction (#247).
+- `sinew-a2a`: a request with an invalid JSON-RPC id gets a `null` id in the error, before version checks (#242).
+- `sinew-crew`: agent eligibility is revalidated on every ranking cache hit (#240).
+- `StructuredOutput` decodes arrays and objects that the model returned as JSON strings (#209).
+- Tool wrappers in `sinew-core`, `sinew-govern` and `sinew-harness` forward the wrapped tool's metadata (#210).
 - `sinew-mcp`: `UriTemplate` matching was exponential in the number of variables (backtracking without memory); failed states are now memoized. `percent_decode` accepted a sign as a hex digit (`%+1`); escapes now need exactly two hex digits (#184).
 - `SseParser`: an empty chunk between a `\r` and its `\n` made the `\n` a second line ending, splitting one event in two (found by the `sse_parser` fuzz target, #96).
 - Anthropic and Gemini decoders (streaming, non-streaming, Anthropic batch status): token counts near `u32::MAX` overflowed when summed (a panic in debug builds) and counts above it were truncated; they now saturate, also for OpenAI-compatible usage (#96).
@@ -74,6 +94,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Breaking: `GuardrailStage` is `#[non_exhaustive]`; add a wildcard arm to matches on it (#210).
+- The refusal check in the model router also recognizes Portuguese, Spanish, French and German (#254).
 - Breaking: minimum supported Rust version is now 1.94 (required by `sqlx` 0.9). `sqlx` 0.9.1 lifts the `libsqlite3-sys` cap to pull bundled SQLite >= 3.54, resolving RUSTSEC-2026-0459 and removing the `deny.toml` ignore. Code that names `sqlx::QueryBuilder<'_, DB>` (for example through `SqliteVectorStore::pool()` users) must drop the lifetime, and dynamic SQL passed to sqlx needs `sqlx::AssertSqlSafe` (#9).
 - CI coverage: samples are now actually excluded from the report (`--exclude-from-report 'samples/*'` matched no package and is rejected by `cargo llvm-cov report`, an error the job hid behind `| tee`), and the job fails below 85% line coverage (`--fail-under-lines 85`). New offline tests for provider HTTP errors and streams cut midway, the Qdrant store and embedding clients against local mock servers, `sinew-scope` and `sinew-serve` API error paths, and the `sinew-scope` / `sinew-agent` command lines (#139).
 
@@ -115,5 +137,6 @@ First release on crates.io.
 
 - `pdf-extract` 0.12 (lopdf 0.42) fixes RUSTSEC-2026-0187. RUSTSEC-2026-0459 (bundled SQLite) is acknowledged until the `sqlx` 0.9 upgrade.
 
-[Unreleased]: https://github.com/roanbrasil/sinew/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/roanbrasil/sinew/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/roanbrasil/sinew/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/roanbrasil/sinew/releases/tag/v0.1.0
