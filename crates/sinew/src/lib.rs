@@ -54,6 +54,8 @@ pub use sinew_memory as memory;
 #[cfg(feature = "rag")]
 pub use sinew_rag as rag;
 #[cfg(feature = "serve")]
+#[cfg(feature = "domain")]
+pub use sinew_domain as domain;
 pub use sinew_serve as serve;
 #[cfg(feature = "tools")]
 pub use sinew_tools as builtin_tools;
