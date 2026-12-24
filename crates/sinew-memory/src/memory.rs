@@ -171,6 +171,17 @@ impl Memory {
         self.status == MemoryStatus::Quarantined
     }
 
+    /// Whether this memory is older than `ttl_ms` relative to `now_ms`
+    /// (measured from `updated_at`).
+    pub fn is_expired_at(&self, now_ms: u64, ttl_ms: u64) -> bool {
+        now_ms.saturating_sub(self.updated_at) > ttl_ms
+    }
+
+    /// Whether this memory is older than `ttl_ms` relative to the current time.
+    pub fn is_expired(&self, ttl_ms: u64) -> bool {
+        self.is_expired_at(now_millis(), ttl_ms)
+    }
+
     pub fn with_source_thread(mut self, thread_id: impl Into<String>) -> Self {
         self.source_thread = Some(thread_id.into());
         self
