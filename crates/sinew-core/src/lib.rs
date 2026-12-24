@@ -15,7 +15,6 @@
 extern crate self as sinew_core;
 
 pub mod a2ui;
-pub mod test_time;
 pub mod batch;
 pub mod cache;
 pub mod context;
@@ -36,6 +35,7 @@ pub mod router;
 pub mod runnable;
 pub mod stream;
 pub mod structured;
+pub mod test_time;
 pub mod tool;
 pub mod tool_vetting;
 pub mod vcr;

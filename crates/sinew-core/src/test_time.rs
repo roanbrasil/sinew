@@ -338,7 +338,10 @@ mod tests {
                     Verdict::fail(0.0, "not json")
                 }
             }))
-            .with_weighted(1.0, FnVerifier::new("always_one", |_| Verdict::pass(1.0, "hi")));
+            .with_weighted(
+                1.0,
+                FnVerifier::new("always_one", |_| Verdict::pass(1.0, "hi")),
+            );
 
         let bad = ensemble.verify("plain text").await;
         assert!(!bad.passed);
