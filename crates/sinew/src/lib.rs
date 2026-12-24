@@ -41,6 +41,8 @@ pub use sinew_a2a as a2a;
 pub use sinew_checkpoint as checkpoint;
 #[cfg(feature = "crew")]
 pub use sinew_crew as crew;
+#[cfg(feature = "domain")]
+pub use sinew_domain as domain;
 #[cfg(feature = "eval")]
 pub use sinew_eval as eval;
 #[cfg(feature = "govern")]
@@ -54,8 +56,6 @@ pub use sinew_memory as memory;
 #[cfg(feature = "rag")]
 pub use sinew_rag as rag;
 #[cfg(feature = "serve")]
-#[cfg(feature = "domain")]
-pub use sinew_domain as domain;
 pub use sinew_serve as serve;
 #[cfg(feature = "tools")]
 pub use sinew_tools as builtin_tools;
