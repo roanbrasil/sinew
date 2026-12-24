@@ -381,9 +381,9 @@ impl Validator {
     }
 
     /// [`non_empty`](Self::non_empty), and the text does not start like a
-    /// refusal ("I can't", "I cannot", "I'm sorry", "I am unable", "As an
-    /// AI", ...; case-insensitive). A heuristic for English replies; write
-    /// your own check for other languages.
+    /// refusal ("I can't", "I cannot", "I'm sorry", "Desculpe, não",
+    /// "Lo siento, no", "Je suis désolé", "Es tut mir leid", "As an AI", ...;
+    /// case-insensitive). A lightweight heuristic covering EN/PT/ES/FR/DE.
     pub fn no_refusal() -> Self {
         Self::new(|r| {
             if r.message.has_tool_calls() {
@@ -413,6 +413,7 @@ impl Validator {
 
 fn looks_like_refusal(text: &str) -> bool {
     const PREFIXES: &[&str] = &[
+        // English
         "i can't",
         "i cannot",
         "i can not",
@@ -428,6 +429,28 @@ fn looks_like_refusal(text: &str) -> bool {
         "i am not able",
         "unfortunately, i",
         "as an ai",
+        // Portuguese
+        "desculpe, não",
+        "desculpe, nao",
+        "sinto muito, não",
+        "sinto muito, nao",
+        "não posso",
+        "nao posso",
+        "não consigo",
+        "nao consigo",
+        "como uma ia",
+        // Spanish
+        "lo siento, no",
+        "no puedo",
+        "como una ia",
+        // French
+        "je suis désolé",
+        "je ne peux pas",
+        "en tant qu'ia",
+        // German
+        "es tut mir leid",
+        "ich kann nicht",
+        "als ki",
     ];
     let head: String = text
         .chars()
