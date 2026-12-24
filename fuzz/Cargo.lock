@@ -1618,7 +1618,7 @@ checksum = "28d567dcbaf0049cb8ac2608a76cd95ff9e4412e1899d389ee400918ca7537f5"
 
 [[package]]
 name = "sinew-a2a"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "async-trait",
  "axum",
@@ -1635,7 +1635,7 @@ dependencies = [
 
 [[package]]
 name = "sinew-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "async-trait",
  "ed25519-dalek",
@@ -1655,7 +1655,7 @@ dependencies = [
 
 [[package]]
 name = "sinew-domain"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "async-trait",
  "serde",
@@ -1665,7 +1665,7 @@ dependencies = [
 
 [[package]]
 name = "sinew-eval"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "async-trait",
  "futures",
@@ -1703,7 +1703,7 @@ dependencies = [
 
 [[package]]
 name = "sinew-govern"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "async-trait",
  "regex",
@@ -1719,7 +1719,7 @@ dependencies = [
 
 [[package]]
 name = "sinew-graph"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "async-trait",
  "futures-core",
@@ -1734,7 +1734,7 @@ dependencies = [
 
 [[package]]
 name = "sinew-macros"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -1744,7 +1744,7 @@ dependencies = [
 
 [[package]]
 name = "sinew-mcp"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "async-trait",
  "axum",
@@ -1761,7 +1761,7 @@ dependencies = [
 
 [[package]]
 name = "sinew-rag"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "async-trait",
  "csv",
@@ -1778,7 +1778,7 @@ dependencies = [
 
 [[package]]
 name = "sinew-scope"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "async-trait",
  "axum",
@@ -1798,7 +1798,7 @@ dependencies = [
 
 [[package]]
 name = "sinew-trace"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "regex",
  "reqwest",

@@ -6,10 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-23
+
 ### Security
 
 - `SecretRedactor` left a secret in clear text when it directly followed another one, such as a Groq key right after a Google key. It now checks the text again after masking.
 - `sinew_trace::Redactor` missed a custom pattern match that only appeared after another rule masked the text before it, such as an account number right after an e-mail address. Custom patterns now run again after each change. They no longer rewrite text inside placeholders or replace empty matches.
+
+### Added
+
+- `sinew-eval`: `TrajectoryMatch::partial_credit` scores partly matching trajectories (#157).
+- `sinew-harness`: `CompactionInfo::from_report` (#160).
+- `sinew-memory`: `Memory::is_expired_at` and `Memory::is_expired` (#164).
 
 ## [0.2.0] - 2026-12-23
 
@@ -142,6 +150,7 @@ First release on crates.io.
 
 - `pdf-extract` 0.12 (lopdf 0.42) fixes RUSTSEC-2026-0187. RUSTSEC-2026-0459 (bundled SQLite) is acknowledged until the `sqlx` 0.9 upgrade.
 
-[Unreleased]: https://github.com/roanbrasil/sinew/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/roanbrasil/sinew/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/roanbrasil/sinew/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/roanbrasil/sinew/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/roanbrasil/sinew/releases/tag/v0.1.0
