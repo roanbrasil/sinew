@@ -5,7 +5,7 @@ members = ["crates/*", "samples/*"]
 exclude = ["fuzz"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 rust-version = "1.94"
 authors = ["Roan Brasil"]
@@ -25,13 +25,13 @@ tempfile = "3"
 futures-core = "0.3"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 schemars = "1"
-sinew-crew = { path = "crates/sinew-crew", version = "0.2.0" }
-sinew-core = { path = "crates/sinew-core", version = "0.2.0" }
-sinew-macros = { path = "crates/sinew-macros", version = "0.2.0" }
-sinew-graph = { path = "crates/sinew-graph", version = "0.2.0" }
-sinew-trace = { path = "crates/sinew-trace", version = "0.2.0" }
-sinew-checkpoint = { path = "crates/sinew-checkpoint", version = "0.2.0", default-features = false }
-sinew-eval = { path = "crates/sinew-eval", version = "0.2.0" }
+sinew-crew = { path = "crates/sinew-crew", version = "0.2.1" }
+sinew-core = { path = "crates/sinew-core", version = "0.2.1" }
+sinew-macros = { path = "crates/sinew-macros", version = "0.2.1" }
+sinew-graph = { path = "crates/sinew-graph", version = "0.2.1" }
+sinew-trace = { path = "crates/sinew-trace", version = "0.2.1" }
+sinew-checkpoint = { path = "crates/sinew-checkpoint", version = "0.2.1", default-features = false }
+sinew-eval = { path = "crates/sinew-eval", version = "0.2.1" }
 axum = "0.8"
 jsonwebtoken = { version = "12.0", default-features = false, features = ["rust_crypto"] }
 ring = "0.17"
@@ -39,9 +39,9 @@ base64 = "0.23"
 futures = "0.3"
 regex = "1"
 sha2 = "0.11"
-sinew-mcp = { path = "crates/sinew-mcp", version = "0.2.0" }
-sinew-harness = { path = "crates/sinew-harness", version = "0.2.0", default-features = false }
-sinew-rag = { path = "crates/sinew-rag", version = "0.2.0", default-features = false }
+sinew-mcp = { path = "crates/sinew-mcp", version = "0.2.1" }
+sinew-harness = { path = "crates/sinew-harness", version = "0.2.1", default-features = false }
+sinew-rag = { path = "crates/sinew-rag", version = "0.2.1", default-features = false }
 globset = { version = "0.4", default-features = false }
 walkdir = "3"
 csv = "1"
@@ -50,11 +50,11 @@ criterion = { version = "0.8", default-features = false, features = ["cargo_benc
 tower-http = { version = "0.7", features = ["cors"] }
 tokio-util = "0.7"
 bytes = "1"
-sinew-serve = { path = "crates/sinew-serve", version = "0.2.0", default-features = false }
-sinew-memory = { path = "crates/sinew-memory", version = "0.2.0", default-features = false }
-sinew-tools = { path = "crates/sinew-tools", version = "0.2.0", default-features = false }
-sinew-govern = { path = "crates/sinew-govern", version = "0.2.0" }
-sinew-domain = { path = "crates/sinew-domain", version = "0.2.0" }
+sinew-serve = { path = "crates/sinew-serve", version = "0.2.1", default-features = false }
+sinew-memory = { path = "crates/sinew-memory", version = "0.2.1", default-features = false }
+sinew-tools = { path = "crates/sinew-tools", version = "0.2.1", default-features = false }
+sinew-govern = { path = "crates/sinew-govern", version = "0.2.1" }
+sinew-domain = { path = "crates/sinew-domain", version = "0.2.1" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

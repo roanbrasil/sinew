@@ -3809,7 +3809,7 @@ dependencies = [
 
 [[package]]
 name = "sinew"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "futures-util",
  "serde",
@@ -3834,7 +3834,7 @@ dependencies = [
 
 [[package]]
 name = "sinew-a2a"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "async-trait",
  "axum",
@@ -3852,7 +3852,7 @@ dependencies = [
 
 [[package]]
 name = "sinew-checkpoint"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "async-trait",
  "serde",
@@ -3867,7 +3867,7 @@ dependencies = [
 
 [[package]]
 name = "sinew-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "async-trait",
  "criterion",
@@ -3891,7 +3891,7 @@ dependencies = [
 
 [[package]]
 name = "sinew-crew"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -3901,7 +3901,7 @@ dependencies = [
 
 [[package]]
 name = "sinew-domain"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "async-trait",
  "serde",
@@ -3912,7 +3912,7 @@ dependencies = [
 
 [[package]]
 name = "sinew-eval"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "async-trait",
  "futures",
@@ -3930,7 +3930,7 @@ dependencies = [
 
 [[package]]
 name = "sinew-govern"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "async-trait",
  "axum",
@@ -3957,7 +3957,7 @@ dependencies = [
 
 [[package]]
 name = "sinew-graph"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "async-trait",
  "criterion",
@@ -3977,7 +3977,7 @@ dependencies = [
 
 [[package]]
 name = "sinew-harness"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "async-trait",
  "futures-util",
@@ -3999,7 +3999,7 @@ dependencies = [
 
 [[package]]
 name = "sinew-macros"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -4009,7 +4009,7 @@ dependencies = [
 
 [[package]]
 name = "sinew-mcp"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "async-trait",
  "axum",
@@ -4032,7 +4032,7 @@ dependencies = [
 
 [[package]]
 name = "sinew-memory"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "async-trait",
  "serde",
@@ -4049,7 +4049,7 @@ dependencies = [
 
 [[package]]
 name = "sinew-rag"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "async-trait",
  "axum",
@@ -4072,7 +4072,7 @@ dependencies = [
 
 [[package]]
 name = "sinew-scope"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "async-trait",
  "axum",
@@ -4094,7 +4094,7 @@ dependencies = [
 
 [[package]]
 name = "sinew-serve"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "async-trait",
  "axum",
@@ -4119,7 +4119,7 @@ dependencies = [
 
 [[package]]
 name = "sinew-tools"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "async-imap",
  "async-trait",
@@ -4143,7 +4143,7 @@ dependencies = [
 
 [[package]]
 name = "sinew-trace"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "regex",
  "reqwest",
