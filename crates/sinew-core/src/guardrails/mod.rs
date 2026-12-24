@@ -501,6 +501,21 @@ impl Guardrails {
         self.rules.is_empty()
     }
 
+    /// Runs applicable rules over the serialized JSON arguments of each
+    /// [`ToolCall`](crate::ToolCall), returning one [`GuardOutcome`] per call.
+    pub async fn check_tool_calls(
+        &self,
+        stage: GuardrailStage,
+        calls: &[crate::ToolCall],
+    ) -> Result<Vec<GuardOutcome>> {
+        let mut outcomes = Vec::with_capacity(calls.len());
+        for call in calls {
+            let args = call.arguments.to_string();
+            outcomes.push(self.check(stage, &args).await?);
+        }
+        Ok(outcomes)
+    }
+
     /// Runs the rules over `text` at `stage`. `Err` only when a guardrail
     /// itself fails (for example an [`LlmJudge`] whose model call fails);
     /// blocks are reported in [`GuardOutcome::decision`].
