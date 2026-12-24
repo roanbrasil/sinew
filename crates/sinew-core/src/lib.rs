@@ -35,6 +35,7 @@ pub mod router;
 pub mod runnable;
 pub mod stream;
 pub mod structured;
+pub mod test_time;
 pub mod tool;
 pub mod tool_vetting;
 pub mod vcr;

@@ -7,6 +7,25 @@ use serde_json::Value;
 /// The value written over redacted argument fields.
 pub const REDACTED: &str = "[REDACTED]";
 
+/// Distinguishes where a human-approval prompt (`Ask`) originated so that
+/// convenience flags such as `auto_approve` / `--yes` cannot silently bypass
+/// control-plane policy decisions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AskSource {
+    /// Permission prompt emitted by the local harness (may be auto-approved).
+    Harness,
+    /// Policy-mandated approval emitted by the control plane (must NOT be auto-approved).
+    ControlPlane,
+}
+
+impl AskSource {
+    /// Returns `true` only when `auto_approve` / `--yes` is allowed to satisfy this prompt.
+    pub fn is_auto_approvable(&self) -> bool {
+        matches!(self, AskSource::Harness)
+    }
+}
+
 /// What one policy says about a request.
 ///
 /// When several policies decide, the most restrictive wins:

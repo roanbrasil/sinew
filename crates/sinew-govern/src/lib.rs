@@ -103,7 +103,7 @@ pub use control::{
     ControlPlane, ControlPlaneBuilder, POLICY_ALLOWED, POLICY_APPROVAL, POLICY_BUDGET,
     POLICY_KILL_SWITCH, POLICY_QUARANTINE, POLICY_REGISTRY, POLICY_TENANT,
 };
-pub use decision::{redact_fields, Decision, PolicyMatch, Verdict, REDACTED};
+pub use decision::{redact_fields, AskSource, Decision, PolicyMatch, Verdict, REDACTED};
 pub use dmn::DmnPolicy;
 pub use error::{GovernError, Result};
 pub use file::PolicyFile;
