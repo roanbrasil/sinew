@@ -179,16 +179,26 @@ impl SecretRedactor {
     /// Returns the redacted text.
     pub fn redact(&self, text: &str) -> String {
         let mut out = text.to_string();
-        for re in SECRETS.iter() {
-            if !re.is_match(&out) {
-                continue;
+        // Masking one secret can create the word boundary that reveals the next.
+        // Bound the work on long chains of adjacent secrets.
+        for _ in 0..4 {
+            if !Self::contains_secret(&out) {
+                return out;
             }
-            out = re
-                .replace_all(&out, |c: &Captures<'_>| match c.get(1) {
-                    Some(scheme) => format!("{} [REDACTED_SECRET]", scheme.as_str()),
-                    None => "[REDACTED_SECRET]".to_string(),
-                })
-                .into_owned();
+            for re in SECRETS.iter() {
+                if !re.is_match(&out) {
+                    continue;
+                }
+                out = re
+                    .replace_all(&out, |c: &Captures<'_>| match c.get(1) {
+                        Some(scheme) => format!("{} [REDACTED_SECRET]", scheme.as_str()),
+                        None => "[REDACTED_SECRET]".to_string(),
+                    })
+                    .into_owned();
+            }
+        }
+        if Self::contains_secret(&out) {
+            return "[REDACTED_SECRET]".to_string();
         }
         out
     }

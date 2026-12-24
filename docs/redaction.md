@@ -81,9 +81,9 @@ is skipped entirely, and a masked field is replaced without scanning its content
 
 An edit can expose another match. For example, masking an email may reveal
 a phone number immediately after the domain. After a change the tracer scans
-the new text again with the enabled built-in rules. Each custom expression
-runs at most once per call because it can match its own replacement. Choose
-custom patterns that ignore their placeholders if you process the output again.
+the new text again with every enabled rule, including custom patterns. A custom
+pattern never rewrites text inside a placeholder such as `[REDACTED:email]`, so
+broad patterns are safe and processing the output again changes nothing.
 
 A fourth consecutive pass that still changes the text replaces the entire
 string with `[REDACTED:value]`. This bounds work on overlapping inputs at the

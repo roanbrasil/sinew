@@ -2,12 +2,16 @@
 
 use std::sync::OnceLock;
 
+use regex::Regex;
 use serde_json::Value;
 use sinew_core::guardrails::{
     patterns, DenyList, Guardrail, GuardrailStage, GuardrailVerdict, InjectionDetector, MaxLength,
     PiiRedactor, SecretRedactor,
 };
 use sinew_trace::Redactor;
+
+/// A custom pattern that needs word boundaries, which other masks can create.
+const ACCOUNT: &str = r"\b\d{6}\b";
 
 /// `f` applied twice gives the same text as applied once.
 fn assert_idempotent(name: &str, text: &str, f: impl Fn(&str) -> String) {
@@ -24,7 +28,21 @@ pub fn redactor(data: &[u8]) {
     static ALL: OnceLock<Redactor> = OnceLock::new();
     let default = DEFAULT.get_or_init(Redactor::new);
     let all = ALL.get_or_init(|| Redactor::new().phones(true));
-    for r in [default, all] {
+    static CUSTOM: OnceLock<Redactor> = OnceLock::new();
+    let custom = CUSTOM.get_or_init(|| {
+        Redactor::new()
+            .phones(true)
+            .pattern("account", ACCOUNT)
+            .and_then(|r| r.pattern("word", r"(?i)\bre\w*"))
+            .expect("valid patterns")
+    });
+    static ACCOUNT_REGEX: OnceLock<Regex> = OnceLock::new();
+    let account = ACCOUNT_REGEX.get_or_init(|| Regex::new(ACCOUNT).expect("valid pattern"));
+    assert!(
+        !account.is_match(&custom.redact_str(&text)),
+        "custom match left after redaction of {text:?}"
+    );
+    for r in [default, all, custom] {
         assert_idempotent("Redactor::redact_str", &text, |t| {
             r.redact_str(t).into_owned()
         });
