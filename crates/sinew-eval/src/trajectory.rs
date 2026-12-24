@@ -733,6 +733,7 @@ pub struct TrajectoryMatch {
     args: ArgumentMatch,
     expected: Option<Trajectory>,
     key: String,
+    partial_credit: bool,
 }
 
 impl TrajectoryMatch {
@@ -742,6 +743,7 @@ impl TrajectoryMatch {
             args: ArgumentMatch::Ignore,
             expected: None,
             key: key.into(),
+            partial_credit: false,
         }
     }
 
@@ -834,6 +836,13 @@ impl TrajectoryMatch {
         self
     }
 
+    /// When enabled, mismatches score the fraction of expected tool calls
+    /// matched (in `[0.0, 1.0]`) instead of a binary `0.0`.
+    pub fn partial_credit(mut self, enabled: bool) -> Self {
+        self.partial_credit = enabled;
+        self
+    }
+
     fn check(&self, expected: &[ToolStep], actual: &[ToolStep]) -> Result<(), String> {
         let m = |e: &ToolStep, a: &ToolStep| self.args.matches(e, a);
         match self.mode {
@@ -918,11 +927,32 @@ impl TrajectoryEvaluator for TrajectoryMatch {
         };
         match self.check(&expected.tool_calls, &i.trajectory.tool_calls) {
             Ok(()) => Score::pass(self.name(), true),
-            Err(why) => Score::pass(self.name(), false).with_reason(format!(
-                "{why}; expected [{}], got [{}]",
-                expected.tool_names().join(", "),
-                i.trajectory.tool_names().join(", ")
-            )),
+            Err(why) => {
+                let reason = format!(
+                    "{why}; expected [{}], got [{}]",
+                    expected.tool_names().join(", "),
+                    i.trajectory.tool_names().join(", ")
+                );
+                if self.partial_credit {
+                    let frac = if expected.tool_calls.is_empty() {
+                        0.0
+                    } else {
+                        let matched = max_matching(
+                            expected.tool_calls.len(),
+                            i.trajectory.tool_calls.len(),
+                            |e, a| {
+                                self.args
+                                    .matches(&expected.tool_calls[e], &i.trajectory.tool_calls[a])
+                            },
+                        );
+                        let found = matched.iter().filter(|m| m.is_some()).count();
+                        found as f64 / expected.tool_calls.len() as f64
+                    };
+                    Score::new(self.name(), frac).with_reason(reason)
+                } else {
+                    Score::pass(self.name(), false).with_reason(reason)
+                }
+            }
         }
     }
 }
