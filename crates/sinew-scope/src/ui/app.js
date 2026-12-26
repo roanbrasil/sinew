@@ -379,6 +379,24 @@ async function tracePage(traceId, params) {
   const treeBox = h("div", { class: "tree" });
   const detailBox = h("div", { class: "card detail" });
 
+  // Runs of the node picked in the graph; picking it again goes to the next one.
+  let picked = new Set();
+  const graph = graphCard(runs, kids, (nodeRuns) => {
+    const at = picked.has(nodeRuns[0].id) ? nodeRuns.findIndex((r) => r.id === selected) : -1;
+    selected = nodeRuns[(at + 1) % nodeRuns.length].id;
+    picked = new Set(nodeRuns.map((r) => r.id));
+    for (const r of nodeRuns) ancestors(r.id).slice(1).forEach((id) => collapsed.delete(id));
+    renderTree();
+    renderDetail();
+    treeBox.querySelector(".tree-row.selected").scrollIntoView({ block: "nearest" });
+  });
+  /** The run id and the ids above it, nearest first. */
+  const ancestors = (id) => {
+    const path = [];
+    for (let r = byId.get(id); r && !path.includes(r.id); r = byId.get(r.parent_id)) path.push(r.id);
+    return path;
+  };
+
   const renderTree = () => {
     const rows = [];
     const walk = (r, depth) => {
@@ -394,8 +412,8 @@ async function tracePage(traceId, params) {
       }, svg("M7 9l5 6 5-6z", 14));
       const tokens = r.input_tokens != null || r.output_tokens != null ? ` · ${r.input_tokens ?? 0}→${r.output_tokens ?? 0} tok` : "";
       rows.push(h("div", {
-        class: "tree-row" + (r.id === selected ? " selected" : ""),
-        onclick: () => { selected = r.id; renderTree(); renderDetail(); },
+        class: "tree-row" + (r.id === selected ? " selected" : "") + (picked.has(r.id) ? " picked" : ""),
+        onclick: () => { selected = r.id; picked = new Set(); renderTree(); renderDetail(); },
       },
         h("div", { class: "tree-label", style: { paddingLeft: depth * 16 + "px" } },
           caret, kindBadge(r.kind), h("span", { class: "name", title: r.name }, r.name),
@@ -409,6 +427,7 @@ async function tracePage(traceId, params) {
     treeBox.replaceChildren(
       h("div", { class: "tree-head" }, h("span", {}, `Runs (${runs.length})`), h("span", {}, `Timeline · ${fmt.ms(span)}`)),
       ...rows);
+    if (graph) graph.sync(ancestors(selected));
   };
 
   const ioBlock = (title, value) => {
@@ -474,6 +493,7 @@ async function tracePage(traceId, params) {
             s.cost_usd ? fmt.usd(s.cost_usd) : null].filter(Boolean).join(" · ")),
           s.error_count ? h("span", { class: "status-err" }, `${s.error_count} error(s)`) : null)),
       h("button", { onclick: route }, "Refresh")),
+    graph && graph.el,
     h("div", { class: "trace-layout" }, h("div", { class: "card" }, treeBox), detailBox));
 }
 
