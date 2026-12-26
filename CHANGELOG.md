@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `sinew-scope`: the trace page draws the graph of a trace, subgraphs included. It shows the followed path, the superstep of each node, and interrupted and failed nodes. Click a node to go to its runs in the waterfall (#130).
+
 ## [0.2.1] - 2026-12-23
 
 ### Security

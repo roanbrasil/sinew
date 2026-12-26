@@ -47,7 +47,9 @@ const PAGES_JS: &str = concat!(
     "\n",
     include_str!("ui/lab.js"),
     "\n",
-    include_str!("ui/domain.js")
+    include_str!("ui/domain.js"),
+    "\n",
+    include_str!("ui/graph.js")
 );
 const STYLE_CSS: &str = include_str!("ui/style.css");
 const LOGO_PNG: &[u8] = include_bytes!("ui/logo.png");

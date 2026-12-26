@@ -413,7 +413,8 @@ Open `http://127.0.0.1:7878/`. Pages (hash routes, so links can be shared):
   timeline, and a detail panel for the selected run: ids, timing, tokens, model, cost, time to
   first token, tags, error, **feedback** (list, add a score/comment, delete), **actions** (add the
   run to a dataset, add it to an annotation queue, open an `llm` run in the playground), inputs, outputs and metadata as pretty-printed
-  JSON (chat messages also get a readable "Messages" view).
+  JSON (chat messages also get a readable "Messages" view). Traces of a graph also show
+  [its drawing](#graph-of-a-trace).
 - **Runs** (`#/runs`): run search (full text, kind, model, tag, metadata, has-feedback, errors,
   root only) with "load older" cursor paging; tick runs and add them to an annotation queue.
 - **Datasets** (`#/datasets`, `#/dataset/<name>`): examples and the experiments run on them. Tick
@@ -442,6 +443,25 @@ Open `http://127.0.0.1:7878/`. Pages (hash routes, so links can be shared):
 
 Light and dark themes follow the system setting; the moon button overrides it. The accent is the
 Sinew orange (`#C2410C` light, `#EA7A3A` dark) and the logo is served at `/logo.png`.
+
+### Graph of a trace
+
+When a trace contains a `sinew-graph` run, its page draws the graph above the waterfall, with
+subgraphs nested in their node. The shape comes from `metadata.graph`
+(see [visualization.md](visualization.md#in-traces)) and the rest from the runs of the trace:
+
+- Nodes are marked as ran, interrupted (⏸), failed (✕) or not run. The second line gives the
+  superstep (`metadata.step`, from 0) and the number of runs.
+- Click a node, or focus it and press Enter, to select its first run in the waterfall. Click again
+  for the next run. Selecting a run in the waterfall marks its node in the graph.
+- A trace with several graph runs has a picker for the graph to draw.
+
+The followed path is inferred: traces record node runs, not routing decisions, so an edge is
+highlighted when its target ran in the superstep right after its source. If two parallel nodes both
+have an edge to the next node, both edges are highlighted. A resumed run is a trace of its own and
+shows only what ran after the resume.
+
+Graphs with more than 200 nodes or 1,000 edges, subgraphs included, are not drawn.
 
 ## Using the server from Rust
 
