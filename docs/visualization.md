@@ -66,7 +66,8 @@ Nodes keep the order they were added in. Names may contain any characters; ids a
 ## In traces
 
 When a graph runs with a tracer, the root `graph` run carries the view in `metadata.graph`, so trace viewers can
-draw the graph next to the run and highlight the nodes that executed.
+draw the graph next to the run and highlight the nodes that executed. The trace page of `sinew-scope` does this; see
+[Graph of a trace](scope.md#graph-of-a-trace).
 
 ## Limits
 
