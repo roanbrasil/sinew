@@ -585,11 +585,10 @@ impl OAuthClient {
         let authorization_endpoint =
             endpoint("authorization_endpoint", &server.authorization_endpoint)?;
         let token_endpoint = endpoint("token_endpoint", &server.token_endpoint)?;
-        if !server.code_challenge_methods_supported.is_empty()
-            && !server
-                .code_challenge_methods_supported
-                .iter()
-                .any(|m| m == "S256")
+        if !server
+            .code_challenge_methods_supported
+            .iter()
+            .any(|m| m == "S256")
         {
             return Err(proto(
                 "the authorization server does not support PKCE with S256",
