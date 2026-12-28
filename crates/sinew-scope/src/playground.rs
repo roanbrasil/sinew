@@ -640,7 +640,7 @@ async fn plan(state: &AppState, req: RunRequest) -> Result<Plan, ApiError> {
         tool_choice: None,
         response_format: req.response_format.clone(),
         prompt_cache_key: None,
-        metadata: std::collections::BTreeMap::new(),
+        metadata: Default::default(),
     };
     let inputs = json!({
         "messages": messages,
