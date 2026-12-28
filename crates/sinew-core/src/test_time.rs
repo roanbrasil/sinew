@@ -316,6 +316,38 @@ impl Verifier for JsonVerifier {
     }
 }
 
+/// Deterministic verifier that checks whether a candidate contains a
+/// required substring (useful for format/assertion gates with zero LLM cost).
+pub struct ContainsVerifier {
+    name: String,
+    needle: String,
+}
+
+impl ContainsVerifier {
+    /// Creates a new substring verifier.
+    pub fn new(name: impl Into<String>, needle: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            needle: needle.into(),
+        }
+    }
+}
+
+#[async_trait]
+impl Verifier for ContainsVerifier {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    async fn verify(&self, candidate: &str) -> Verdict {
+        if candidate.contains(&self.needle) {
+            Verdict::pass(1.0, format!("contains `{}`", self.needle))
+        } else {
+            Verdict::fail(0.0, format!("missing `{}`", self.needle))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
