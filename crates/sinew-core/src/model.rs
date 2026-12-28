@@ -52,6 +52,10 @@ pub struct ChatRequest {
     /// are routed to the same cache shard.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt_cache_key: Option<String>,
+    /// Optional request-level metadata (e.g. tenant tier, route hints) used by
+    /// routers and hooks without changing the message list.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub metadata: std::collections::BTreeMap<String, String>,
 }
 
 impl From<Vec<Message>> for ChatRequest {
