@@ -101,6 +101,34 @@ pub struct WebFetch {
     options: Arc<FetchOptions>,
 }
 
+/// Extracts the `charset=...` parameter from a `Content-Type` header value.
+fn parse_charset(content_type: &str) -> Option<&str> {
+    content_type.split(';').skip(1).find_map(|part| {
+        let (k, v) = part.split_once('=')?;
+        if k.trim().eq_ignore_ascii_case("charset") {
+            Some(v.trim().trim_matches('"'))
+        } else {
+            None
+        }
+    })
+}
+
+/// Decodes `body` according to the charset declared in `content_type`,
+/// supporting UTF-8 (default) and ISO-8859-1 / Latin-1 without extra deps.
+fn decode_body(body: &[u8], content_type: &str) -> String {
+    if let Some(cs) = parse_charset(content_type) {
+        let lower = cs.to_ascii_lowercase();
+        if lower == "iso-8859-1"
+            || lower == "latin1"
+            || lower == "latin-1"
+            || lower == "windows-1252"
+        {
+            return body.iter().map(|&b| b as char).collect();
+        }
+    }
+    String::from_utf8_lossy(body).into_owned()
+}
+
 /// What [`web_fetch`](fn@web_fetch) returns.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct FetchedPage {
@@ -168,7 +196,7 @@ impl WebFetch {
             .unwrap_or("")
             .to_ascii_lowercase();
         let (body, cut) = crate::net::read_limited(resp, self.options.max_bytes).await?;
-        let raw = String::from_utf8_lossy(&body).into_owned();
+        let raw = decode_body(&body, &content_type);
         let looks_html = content_type.contains("html")
             || (content_type.is_empty() && raw.trim_start().starts_with('<'));
         let is_text = content_type.is_empty()
