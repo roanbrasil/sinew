@@ -290,6 +290,32 @@ impl TestTimeScaler {
     }
 }
 
+/// Deterministic verifier that checks whether a candidate parses as valid JSON.
+pub struct JsonVerifier {
+    name: String,
+}
+
+impl JsonVerifier {
+    /// Creates a new JSON-syntax verifier.
+    pub fn new(name: impl Into<String>) -> Self {
+        Self { name: name.into() }
+    }
+}
+
+#[async_trait]
+impl Verifier for JsonVerifier {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    async fn verify(&self, candidate: &str) -> Verdict {
+        match serde_json::from_str::<serde_json::Value>(candidate.trim()) {
+            Ok(_) => Verdict::pass(1.0, "valid json"),
+            Err(err) => Verdict::fail(0.0, format!("invalid json: {err}")),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
