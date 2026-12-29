@@ -189,6 +189,35 @@ impl BpmnProcess {
         }
         out
     }
+
+    /// Renders the process as a Graphviz DOT `digraph` diagram.
+    pub fn to_dot(&self) -> String {
+        let mut out = format!("digraph {} {{\n    rankdir=LR;\n", self.id);
+        for (id, (kind, label)) in &self.elements {
+            let shape = match kind {
+                BpmnElement::StartEvent | BpmnElement::EndEvent | BpmnElement::TimerEvent => {
+                    "circle"
+                }
+                BpmnElement::ExclusiveGateway | BpmnElement::ParallelGateway => "diamond",
+                BpmnElement::ServiceTask
+                | BpmnElement::UserTask
+                | BpmnElement::BusinessRuleTask => "box",
+            };
+            out.push_str(&format!("    {id} [label=\"{label}\", shape={shape}];\n"));
+        }
+        for flow in &self.flows {
+            if let Some(cond) = &flow.condition {
+                out.push_str(&format!(
+                    "    {} -> {} [label=\"{}\"];\n",
+                    flow.source, flow.target, cond
+                ));
+            } else {
+                out.push_str(&format!("    {} -> {};\n", flow.source, flow.target));
+            }
+        }
+        out.push_str("}\n");
+        out
+    }
 }
 
 #[cfg(test)]
