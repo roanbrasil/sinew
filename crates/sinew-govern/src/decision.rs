@@ -24,6 +24,14 @@ impl AskSource {
     pub fn is_auto_approvable(&self) -> bool {
         matches!(self, AskSource::Harness)
     }
+
+    /// Returns a human-readable label for audit logs and decision events.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            AskSource::Harness => "harness",
+            AskSource::ControlPlane => "control_plane",
+        }
+    }
 }
 
 /// What one policy says about a request.

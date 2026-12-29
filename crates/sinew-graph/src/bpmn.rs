@@ -111,6 +111,22 @@ impl BpmnProcess {
         self
     }
 
+    /// Returns the ID of the first element matching `kind`, if any.
+    pub fn find_first(&self, kind: &BpmnElement) -> Option<&str> {
+        self.elements
+            .iter()
+            .find(|(_, (k, _))| k == kind)
+            .map(|(id, _)| id.as_str())
+    }
+
+    /// Returns all outgoing sequence flows from `element_id`.
+    pub fn outgoing(&self, element_id: &str) -> Vec<&SequenceFlow> {
+        self.flows
+            .iter()
+            .filter(|f| f.source == element_id)
+            .collect()
+    }
+
     /// Returns all registered elements.
     pub fn elements(&self) -> &BTreeMap<String, (BpmnElement, String)> {
         &self.elements
