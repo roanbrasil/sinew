@@ -159,6 +159,16 @@ impl VerifierEnsemble {
     }
 
     /// Evaluates `candidate` against all hard and weighted verifiers.
+    /// Hard verifiers run first and short-circuit on failure.
+    pub async fn verify_all(&self, candidates: &[String]) -> Vec<Verdict> {
+        let mut out = Vec::with_capacity(candidates.len());
+        for c in candidates {
+            out.push(self.verify(c).await);
+        }
+        out
+    }
+
+    /// Evaluates `candidate` against all hard and weighted verifiers.
     pub async fn verify(&self, candidate: &str) -> Verdict {
         for v in &self.hard {
             let verdict = v.verify(candidate).await;
