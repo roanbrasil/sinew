@@ -126,6 +126,11 @@ impl ChatRequest {
     pub fn metadata_get(&self, key: &str) -> Option<&str> {
         self.metadata.get(key).map(String::as_str)
     }
+
+    /// Returns `true` when the request carries a metadata entry matching `(key, value)`.
+    pub fn has_metadata(&self, key: &str, value: &str) -> bool {
+        self.metadata_get(key) == Some(value)
+    }
 }
 
 /// Token counts for one response (or a sum of several).
