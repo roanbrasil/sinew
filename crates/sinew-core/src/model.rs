@@ -115,6 +115,17 @@ impl ChatRequest {
         self.prompt_cache_key = Some(key.into());
         self
     }
+
+    /// Sets a single request-level metadata entry (e.g. tenant tier or route hint).
+    pub fn with_metadata(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
+        self.metadata.insert(key.into(), value.into());
+        self
+    }
+
+    /// Returns the value of a request-level metadata key, if present.
+    pub fn metadata_get(&self, key: &str) -> Option<&str> {
+        self.metadata.get(key).map(String::as_str)
+    }
 }
 
 /// Token counts for one response (or a sum of several).
