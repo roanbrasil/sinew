@@ -9,7 +9,7 @@
 //! - [`BpmnProcess`] validates reachability and exports a Mermaid flowchart
 //!   compatible with [`GraphView`](crate::GraphView).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 /// A BPMN 2.0 core flow element.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -174,6 +174,51 @@ impl BpmnProcess {
         Ok(())
     }
 
+    /// Returns `true` if the process flow graph contains no directed cycles.
+    ///
+    /// Uses Kahn's topological-sort algorithm over registered elements and
+    /// their interconnecting sequence flows.
+    pub fn is_acyclic(&self) -> bool {
+        let mut in_degree: BTreeMap<&str, usize> =
+            self.elements.keys().map(|id| (id.as_str(), 0)).collect();
+        let mut adj: BTreeMap<&str, Vec<&str>> = self
+            .elements
+            .keys()
+            .map(|id| (id.as_str(), Vec::new()))
+            .collect();
+
+        for flow in &self.flows {
+            let source = flow.source.as_str();
+            let target = flow.target.as_str();
+            if let (Some(neighbors), Some(deg)) = (adj.get_mut(source), in_degree.get_mut(target)) {
+                neighbors.push(target);
+                *deg += 1;
+            }
+        }
+
+        let mut queue: VecDeque<&str> = in_degree
+            .iter()
+            .filter_map(|(&id, &deg)| (deg == 0).then_some(id))
+            .collect();
+        let mut visited = 0usize;
+
+        while let Some(node) = queue.pop_front() {
+            visited += 1;
+            if let Some(neighbors) = adj.get(node) {
+                for &next in neighbors {
+                    if let Some(deg) = in_degree.get_mut(next) {
+                        *deg -= 1;
+                        if *deg == 0 {
+                            queue.push_back(next);
+                        }
+                    }
+                }
+            }
+        }
+
+        visited == self.elements.len()
+    }
+
     /// Renders the process as a Mermaid `flowchart LR` diagram.
     pub fn to_mermaid(&self) -> String {
         let mut out = String::from("flowchart LR\n");
@@ -269,5 +314,45 @@ mod tests {
             p.validate(),
             Err(BpmnError::UnknownElement { .. })
         ));
+    }
+
+    #[test]
+    fn is_acyclic_returns_true_for_dag() {
+        let mut p = BpmnProcess::new("dag");
+        p.add_element("start", BpmnElement::StartEvent, "Start")
+            .add_element("gw", BpmnElement::ExclusiveGateway, "Approved?")
+            .add_element("task", BpmnElement::ServiceTask, "Execute")
+            .add_element("end", BpmnElement::EndEvent, "End")
+            .add_flow("f1", "start", "gw", None)
+            .add_flow("f2", "gw", "task", Some("yes"))
+            .add_flow("f3", "task", "end", None)
+            .add_flow("f4", "gw", "end", Some("no"));
+
+        assert!(p.is_acyclic());
+    }
+
+    #[test]
+    fn is_acyclic_detects_cycle_and_self_loop() {
+        let mut cyclic = BpmnProcess::new("cyclic");
+        cyclic
+            .add_element("start", BpmnElement::StartEvent, "Start")
+            .add_element("a", BpmnElement::ServiceTask, "Task A")
+            .add_element("b", BpmnElement::UserTask, "Review")
+            .add_element("end", BpmnElement::EndEvent, "End")
+            .add_flow("f1", "start", "a", None)
+            .add_flow("f2", "a", "b", None)
+            .add_flow("f3", "b", "a", Some("revise"))
+            .add_flow("f4", "b", "end", Some("approve"));
+        assert!(!cyclic.is_acyclic());
+
+        let mut self_loop = BpmnProcess::new("self_loop");
+        self_loop
+            .add_element("start", BpmnElement::StartEvent, "Start")
+            .add_element("a", BpmnElement::ServiceTask, "Retry")
+            .add_element("end", BpmnElement::EndEvent, "End")
+            .add_flow("f1", "start", "a", None)
+            .add_flow("f2", "a", "a", Some("retry"))
+            .add_flow("f3", "a", "end", None);
+        assert!(!self_loop.is_acyclic());
     }
 }
