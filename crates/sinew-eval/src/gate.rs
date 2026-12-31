@@ -4,11 +4,11 @@
 //! [`compare_experiments`], and enforce quality, regression, error-rate, and
 //! tail-latency thresholds in CI with [`RegressionGate`].
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{reliability::percentile_ms, ExperimentReport};
+use crate::{reliability::percentile_ms, ExampleResult, ExperimentReport};
 
 /// Per-metric delta between a baseline and candidate experiment.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -141,6 +141,48 @@ fn per_example_means(report: &ExperimentReport) -> BTreeMap<(String, String), f6
         .collect()
 }
 
+/// Baseline cases without a counterpart in the candidate, and the candidate
+/// rows of the others. Cases match by id, or by equal inputs because datasets
+/// without ids get new ones each time they are loaded.
+fn match_cases<'a>(
+    baseline: &'a ExperimentReport,
+    candidate: &'a ExperimentReport,
+) -> (Vec<&'a str>, BTreeMap<&'a str, Vec<&'a ExampleResult>>) {
+    let mut by_id: HashMap<&str, Vec<&ExampleResult>> = HashMap::new();
+    let mut by_inputs: HashMap<String, Vec<&ExampleResult>> = HashMap::new();
+    for r in &candidate.results {
+        by_id.entry(&r.example_id).or_default().push(r);
+        by_inputs.entry(r.inputs.to_string()).or_default().push(r);
+    }
+    let mut missing = Vec::new();
+    let mut matched = BTreeMap::new();
+    for r in &baseline.results {
+        let id = r.example_id.as_str();
+        if matched.contains_key(id) || missing.contains(&id) {
+            continue;
+        }
+        let rows = by_id
+            .get(id)
+            .or_else(|| by_inputs.get(&r.inputs.to_string()));
+        match rows {
+            Some(rows) => {
+                matched.insert(id, rows.clone());
+            }
+            None => missing.push(id),
+        }
+    }
+    (missing, matched)
+}
+
+/// `3 (a, b, c)`, with at most ten ids.
+fn list_cases(ids: &[&str]) -> String {
+    let mut shown = ids[..ids.len().min(10)].join(", ");
+    if ids.len() > 10 {
+        shown.push_str(", ...");
+    }
+    format!("{} ({shown})", ids.len())
+}
+
 /// Outcome of running a [`RegressionGate`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GateReport {
@@ -164,12 +206,18 @@ impl GateReport {
 }
 
 /// Declarative CI/CD gate over an [`ExperimentReport`] (and optional baseline).
+///
+/// What cannot be compared fails: a candidate without results, a metric that
+/// is missing from a report, and, with a baseline, cases that the candidate
+/// did not run or did not score (see
+/// [`allow_missing_cases`](Self::allow_missing_cases)).
 #[derive(Debug, Clone, Default)]
 pub struct RegressionGate {
     min_scores: Vec<(String, f64)>,
     max_regressions: Vec<(String, f64)>,
     max_error_rate: Option<f64>,
     max_p95_ms: Option<u64>,
+    allow_missing_cases: bool,
 }
 
 impl RegressionGate {
@@ -183,8 +231,8 @@ impl RegressionGate {
         self
     }
 
-    /// Requires `candidate(key) >= baseline(key) - max_drop` when a baseline is
-    /// provided.
+    /// Requires `candidate(key) >= baseline(key) - max_drop`. Fails without a
+    /// baseline, or when either report lacks `key`.
     pub fn max_regression(mut self, key: impl Into<String>, max_drop: f64) -> Self {
         self.max_regressions.push((key.into(), max_drop.max(0.0)));
         self
@@ -202,6 +250,63 @@ impl RegressionGate {
         self
     }
 
+    /// Accepts a candidate that did not run or did not score some cases of the
+    /// baseline, e.g. after removing them from the dataset on purpose.
+    pub fn allow_missing_cases(mut self) -> Self {
+        self.allow_missing_cases = true;
+        self
+    }
+
+    /// Baseline cases that the candidate did not run, or did not score on a
+    /// metric of this gate.
+    fn missing_cases(
+        &self,
+        candidate: &ExperimentReport,
+        baseline: &ExperimentReport,
+    ) -> Vec<String> {
+        let mut failures = Vec::new();
+        let (missing, matched) = match_cases(baseline, candidate);
+        if !missing.is_empty() {
+            failures.push(format!(
+                "baseline cases missing from candidate report: {}",
+                list_cases(&missing)
+            ));
+        }
+        let keys: std::collections::BTreeSet<&str> = self
+            .min_scores
+            .iter()
+            .chain(&self.max_regressions)
+            .map(|(k, _)| k.as_str())
+            .filter(|k| candidate.aggregates.scores.contains_key(*k))
+            .collect();
+        for key in keys {
+            let mut unscored: Vec<&str> = Vec::new();
+            for r in &baseline.results {
+                let id = r.example_id.as_str();
+                let Some(rows) = matched.get(id) else {
+                    continue;
+                };
+                // With a maximum error rate, that check judges failed cases.
+                let excused =
+                    self.max_error_rate.is_some() && rows.iter().all(|c| c.error.is_some());
+                if r.score(key).is_some()
+                    && !excused
+                    && rows.iter().all(|c| c.score(key).is_none())
+                    && !unscored.contains(&id)
+                {
+                    unscored.push(id);
+                }
+            }
+            if !unscored.is_empty() {
+                failures.push(format!(
+                    "`{key}` not scored for baseline cases: {}",
+                    list_cases(&unscored)
+                ));
+            }
+        }
+        failures
+    }
+
     /// Evaluates the gate against `candidate` and an optional `baseline`.
     pub fn check(
         &self,
@@ -209,6 +314,9 @@ impl RegressionGate {
         baseline: Option<&ExperimentReport>,
     ) -> GateReport {
         let mut failures = Vec::new();
+        if candidate.results.is_empty() {
+            failures.push("candidate report has no results".to_string());
+        }
 
         let metric_value = |report: &ExperimentReport, key: &str| -> Option<f64> {
             report
@@ -233,18 +341,30 @@ impl RegressionGate {
             }
         }
 
-        if let Some(base) = baseline {
-            for (key, max_drop) in &self.max_regressions {
-                if let (Some(bv), Some(cv)) =
-                    (metric_value(base, key), metric_value(candidate, key))
-                {
+        for (key, max_drop) in &self.max_regressions {
+            let Some(base) = baseline else {
+                failures.push(format!("`{key}` regression check needs a baseline"));
+                continue;
+            };
+            match (metric_value(base, key), metric_value(candidate, key)) {
+                (Some(bv), Some(cv)) => {
                     let drop = bv - cv;
-                    if drop > *max_drop + 1e-12 {
+                    if drop.is_nan() || drop > *max_drop + 1e-12 {
                         failures.push(format!(
                             "`{key}` regressed by {drop:.3} ({bv:.3} → {cv:.3}, max allowed {max_drop:.3})"
                         ));
                     }
                 }
+                (None, _) => failures.push(format!("`{key}` missing from baseline report")),
+                // `min_score` on the same key already reported it.
+                (_, None) if self.min_scores.iter().any(|(k, _)| k == key) => {}
+                (_, None) => failures.push(format!("`{key}` missing from candidate report")),
+            }
+        }
+
+        if let Some(base) = baseline.filter(|_| !self.allow_missing_cases) {
+            if !candidate.results.is_empty() {
+                failures.extend(self.missing_cases(candidate, base));
             }
         }
 
@@ -274,5 +394,136 @@ impl RegressionGate {
             passed: failures.is_empty(),
             failures,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::{Aggregates, Score};
+
+    /// One row per `(id, score)`; `None` is a case without a score.
+    fn report(rows: &[(&str, Option<f64>)]) -> ExperimentReport {
+        let results: Vec<ExampleResult> = rows
+            .iter()
+            .enumerate()
+            .map(|(index, (id, score))| ExampleResult {
+                example_id: (*id).into(),
+                index,
+                repetition: 0,
+                inputs: json!({ "case": id }),
+                reference: None,
+                output: None,
+                error: None,
+                latency_ms: 1,
+                scores: score.iter().map(|s| Score::new("m", *s)).collect(),
+            })
+            .collect();
+        ExperimentReport {
+            id: "r".into(),
+            name: "r".into(),
+            dataset: "d".into(),
+            created_ms: 0,
+            metadata: json!({}),
+            aggregates: Aggregates::from_results(&results),
+            results,
+            summary_scores: Vec::new(),
+            repetitions: 1,
+        }
+    }
+
+    fn gate() -> RegressionGate {
+        RegressionGate::new().max_regression("m", 0.05)
+    }
+
+    #[test]
+    fn regression_check_fails_when_it_cannot_compare() {
+        let scored = report(&[("a", Some(0.9))]);
+        let unscored = report(&[("a", None)]);
+        assert!(gate().check(&scored, Some(&scored)).passed);
+        assert_eq!(
+            gate().check(&scored, None).failures,
+            ["`m` regression check needs a baseline"]
+        );
+        assert_eq!(
+            gate().check(&unscored, Some(&scored)).failures,
+            ["`m` missing from candidate report"]
+        );
+        assert_eq!(
+            gate().check(&scored, Some(&unscored)).failures,
+            ["`m` missing from baseline report"]
+        );
+        let nan = report(&[("a", Some(f64::NAN))]);
+        assert!(!gate().check(&nan, Some(&scored)).passed);
+    }
+
+    #[test]
+    fn an_empty_candidate_never_passes() {
+        let gate = RegressionGate::new()
+            .max_error_rate(0.0)
+            .max_p95_latency_ms(100)
+            .allow_missing_cases();
+        assert_eq!(
+            gate.check(&report(&[]), None).failures,
+            ["candidate report has no results"]
+        );
+    }
+
+    #[test]
+    fn dropping_hard_cases_fails_unless_it_is_allowed() {
+        let base = report(&[("a", Some(1.0)), ("b", Some(0.0)), ("c", Some(0.0))]);
+        let easy = report(&[("a", Some(1.0)), ("b", None)]);
+        assert_eq!(
+            gate().check(&easy, Some(&base)).failures,
+            [
+                "baseline cases missing from candidate report: 1 (c)",
+                "`m` not scored for baseline cases: 1 (b)"
+            ]
+        );
+        assert!(
+            gate()
+                .allow_missing_cases()
+                .check(&easy, Some(&base))
+                .passed
+        );
+        // New cases in the candidate are fine.
+        assert!(
+            gate()
+                .check(&base, Some(&report(&[("a", Some(0.3))])))
+                .passed
+        );
+    }
+
+    #[test]
+    fn cases_match_by_inputs_when_the_ids_are_new() {
+        let base = report(&[("a", Some(1.0)), ("b", Some(1.0))]);
+        let mut again = base.clone();
+        for (i, r) in again.results.iter_mut().enumerate() {
+            r.example_id = format!("generated-{i}");
+        }
+        assert!(gate().check(&again, Some(&base)).passed);
+    }
+
+    #[test]
+    fn the_error_rate_judges_failed_cases_when_it_is_set() {
+        let base = report(&[("a", Some(1.0)), ("b", Some(1.0))]);
+        let mut failed = report(&[("a", Some(1.0)), ("b", None)]);
+        failed.results[1].error = Some("timeout".into());
+        failed.aggregates = Aggregates::from_results(&failed.results);
+        assert!(!gate().check(&failed, Some(&base)).passed);
+        assert!(
+            gate()
+                .max_error_rate(0.5)
+                .check(&failed, Some(&base))
+                .passed
+        );
+        assert!(
+            !gate()
+                .max_error_rate(0.1)
+                .check(&failed, Some(&base))
+                .passed
+        );
     }
 }

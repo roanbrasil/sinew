@@ -84,6 +84,12 @@ pg_test!(retention_on_put, |f| common::retention_on_put(
     &f.store.clone().with_retention(3)
 )
 .await);
+pg_test!(pruning_keeps_every_namespace, |f| {
+    common::pruning_keeps_every_namespace(&f.store).await
+});
+pg_test!(retention_keeps_stopped_runs, |f| {
+    common::retention_keeps_stopped_runs(f.store.clone().with_retention(1)).await
+});
 pg_test!(concurrent_puts, |f| common::concurrent_puts(Arc::new(
     f.store.clone()
 ))

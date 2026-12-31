@@ -82,8 +82,9 @@ pub trait CheckpointStore: Checkpointer {
     /// Deletes every checkpoint of a thread. Returns the number of rows removed.
     async fn delete_thread(&self, thread_id: &str) -> Result<u64, CheckpointError>;
 
-    /// Keeps only the `keep` most recently written checkpoints of a thread
-    /// (`keep = 0` empties it). Returns the number of rows removed.
+    /// Keeps only the `keep` most recently written checkpoints of a thread and
+    /// the newest one of each namespace (`keep = 0` empties the thread).
+    /// Returns the number of rows removed.
     async fn prune(&self, thread_id: &str, keep: usize) -> Result<u64, CheckpointError>;
 
     /// Applies [`prune`](CheckpointStore::prune) to every thread at once.

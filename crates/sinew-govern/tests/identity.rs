@@ -11,7 +11,8 @@ use sinew_core::{
     ChatModel, FnTool, Message, ToolBox, ToolCall,
 };
 use sinew_govern::{
-    AgentProfile, ControlPlane, Identity, MemoryDecisionSink, Request, Rule, POLICY_ALLOWED,
+    AgentProfile, AgentStatus, ControlPlane, Identity, MemoryDecisionSink, Request, Rule,
+    POLICY_ALLOWED,
 };
 use sinew_graph::prebuilt::{AgentState, ReactAgent};
 
@@ -48,6 +49,13 @@ async fn registers_only_verified_identities() {
         .check(Request::tool("billing", "refund", json!({})))
         .await;
     assert_eq!(denied.policy_id.as_deref(), Some(POLICY_ALLOWED));
+    // Renewing the document does not lift the kill switch.
+    cp.suspend("billing", "leaked key");
+    let p = cp
+        .register_verified(&signed, &TrustStore::new().trust(issuer.public_key()))
+        .unwrap();
+    assert_eq!(p.status, AgentStatus::Suspended);
+    assert_eq!(cp.status("billing"), Some(AgentStatus::Suspended));
     // No tools signed: none allowed.
     let none = AgentProfile::from_identity(&AgentIdentity::new("x", key.public_key()));
     assert!(!none.tool_allowed("anything"));

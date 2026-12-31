@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- `ControlPlane::apply_file` no longer lifts the kill switch: a suspended or quarantined agent keeps its status unless the file sets `status`, and tools disabled with `disable_tool` stay disabled. `register_verified` keeps the status too. A change of status or of disabled tools through `apply_file` or `register` is now recorded as its own `ControlEvent` (#297).
+
+### Changed
+
+- `RegressionGate` fails when it cannot compare: a candidate without results, `max_regression` without a baseline or with the metric missing from a report, and baseline cases that the candidate did not run or score. Use `allow_missing_cases` after removing cases on purpose. **A gate that passed for one of these reasons now fails** (#296).
+
+### Fixed
+
+- Retention and `prune` in `SqliteCheckpointer` and `PostgresCheckpointer` keep the newest checkpoint of the root graph and of each subgraph. A run that crashed inside a subgraph could not resume when the subgraph had written as many checkpoints as the limit, and with a limit of 1 an interrupt in a subgraph started it again. A thread with subgraphs can hold more rows than the limit (#294).
+
 ### Added
 
 - `sinew-scope`: the trace page draws the graph of a trace, subgraphs included. It shows the followed path, the superstep of each node, and interrupted and failed nodes. Click a node to go to its runs in the waterfall (#130).

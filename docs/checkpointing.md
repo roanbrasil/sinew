@@ -64,7 +64,7 @@ cargo run -p sinew-checkpoint --example durable_agent -- --step2   # or --step2 
 | `PostgresCheckpointer::connect("postgres://user:pass@host/db")` | pool of 10 connections, creates the schema |
 | `from_pool(pool)` (both) | wraps a pool you configured yourself, creates the schema |
 | `ensure_schema()` (both) | idempotent DDL; `connect` and `from_pool` already call it |
-| `.with_retention(n)` (both) | keep at most `n` checkpoints per thread, pruned inside each `put` |
+| `.with_retention(n)` (both) | keep the `n` newest checkpoints per thread and the newest one of each subgraph, pruned inside each `put` |
 | `.pool()` (both) | the underlying `sqlx` pool |
 
 `sinew_checkpoint::sqlx` re-exports `sqlx`, so you can build a pool for
@@ -94,12 +94,16 @@ Both types implement the `CheckpointStore` trait (bring it into scope with
 |---|---|
 | `list_threads()` | thread ids, most recently written first |
 | `delete_thread(id)` | number of rows deleted |
-| `prune(id, keep)` | keeps the `keep` newest checkpoints of one thread (`0` empties it) |
+| `prune(id, keep)` | keeps the `keep` newest checkpoints of one thread and the newest one of each subgraph (`0` empties it) |
 | `prune_all(keep)` | the same for every thread, in one statement |
 
 Retention set with `with_retention(n)` prunes on every write. Values below 1
 are treated as 1, so a thread's latest checkpoint is never lost. `prune` and
 `prune_all` are for scheduled cleanup instead.
+
+The newest checkpoint of the root graph and of each subgraph always stays, because
+a stopped run needs them to resume. A thread with subgraphs can therefore hold more
+than `n` rows.
 
 ## Storage layout
 

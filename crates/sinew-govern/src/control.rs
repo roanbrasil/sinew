@@ -35,11 +35,19 @@ pub const POLICY_TENANT: &str = "control-plane/tenant";
 /// Policy id of decisions recorded when a human answers an approval request.
 pub const POLICY_APPROVAL: &str = "control-plane/approval";
 
+/// A tool pattern that is off for every agent.
+struct DisabledTool {
+    pattern: String,
+    reason: String,
+    /// Set by a policy file, so the next file replaces it. The others stay
+    /// until [`ControlPlane::enable_tool`].
+    from_file: bool,
+}
+
 struct Inner {
     agents: RwLock<HashMap<String, AgentProfile>>,
     usage: Mutex<HashMap<String, AgentUsage>>,
-    /// Disabled tool patterns and why.
-    disabled_tools: RwLock<Vec<(String, String)>>,
+    disabled_tools: RwLock<Vec<DisabledTool>>,
     /// Known tools and whether they have side effects.
     catalog: RwLock<HashMap<String, bool>>,
     policies: RwLock<PolicySet>,
@@ -196,7 +204,7 @@ impl ControlPlaneBuilder {
             inner: Arc::new(Inner {
                 agents: RwLock::new(agents),
                 usage: Mutex::new(HashMap::new()),
-                disabled_tools: RwLock::new(self.disabled_tools),
+                disabled_tools: RwLock::new(from_file(self.disabled_tools).collect()),
                 catalog: RwLock::new(self.catalog),
                 policies: RwLock::new(self.policies),
                 sinks: RwLock::new(self.sinks),
@@ -205,6 +213,14 @@ impl ControlPlaneBuilder {
             }),
         }
     }
+}
+
+fn from_file(tools: Vec<(String, String)>) -> impl Iterator<Item = DisabledTool> {
+    tools.into_iter().map(|(pattern, reason)| DisabledTool {
+        pattern,
+        reason,
+        from_file: true,
+    })
 }
 
 fn read<T>(l: &RwLock<T>) -> std::sync::RwLockReadGuard<'_, T> {
@@ -247,18 +263,40 @@ impl ControlPlane {
 
     // ---- registry ----
 
-    /// Registers (or replaces) an agent.
+    /// Registers (or replaces) an agent, with the status in `profile`. A
+    /// change of status is also recorded as its own operator action.
     pub fn register(&self, profile: AgentProfile) {
-        let id = profile.id.clone();
-        write(&self.inner.agents).insert(id.clone(), profile);
-        self.control(ControlAction::Register, &id, None);
+        self.insert_agent(profile, false);
+    }
+
+    /// Registers `profile`. With `keep_status`, an agent that is already
+    /// registered keeps its status and the reason for it.
+    fn insert_agent(&self, mut profile: AgentProfile, keep_status: bool) -> AgentProfile {
+        let before = {
+            let mut agents = write(&self.inner.agents);
+            let before = agents.get(&profile.id).map(|old| {
+                if keep_status {
+                    profile.status = old.status;
+                    profile.status_reason.clone_from(&old.status_reason);
+                }
+                old.status
+            });
+            agents.insert(profile.id.clone(), profile.clone());
+            before.unwrap_or_default()
+        };
+        self.control(ControlAction::Register, &profile.id, None);
+        if profile.status != before {
+            self.status_event(&profile.id, profile.status, profile.status_reason.clone());
+        }
+        profile
     }
 
     /// Registers the agent described by a signed identity document, after
     /// verifying it against `trust`: the profile takes its id, owner,
     /// tenant and allowed tools from the document
     /// ([`AgentProfile::from_identity`]), so the registry enforces exactly
-    /// what the issuer signed. Feature `identity`.
+    /// what the issuer signed. An agent that is suspended or quarantined
+    /// stays so. Feature `identity`.
     ///
     /// ```
     /// use serde_json::json;
@@ -289,8 +327,7 @@ impl ControlPlane {
     ) -> Result<AgentProfile, sinew_core::identity::IdentityError> {
         let verified = trust.verify(identity)?;
         let profile = AgentProfile::from_identity(&verified.identity);
-        self.register(profile.clone());
-        Ok(profile)
+        Ok(self.insert_agent(profile, true))
     }
 
     /// Removes an agent; its later requests are denied when registration is
@@ -375,18 +412,57 @@ impl ControlPlane {
         );
     }
 
-    /// Replaces the policies, defaults and disabled tools with a policy
-    /// file's, and registers (or replaces) its agents.
+    /// Replaces the policies and defaults with a policy file's, and registers
+    /// (or replaces) its agents.
+    ///
+    /// Operator actions survive: an agent keeps its status unless the file
+    /// sets `status`, and tools disabled with
+    /// [`disable_tool`](Self::disable_tool) stay disabled. Tools that the
+    /// previous file disabled are enabled unless this one lists them.
     pub fn apply_file(&self, file: PolicyFile) {
+        let sets_status = file.sets_status().to_vec();
         let (agents, policies, defaults, disabled) = file.into_parts();
         let mut set = PolicySet::new().defaults(defaults.unwrap_or_default());
         for p in policies {
             set.push(p);
         }
         self.set_policies(set);
-        *write(&self.inner.disabled_tools) = disabled;
-        for a in agents {
-            self.register(a);
+        self.replace_file_tools(disabled);
+        for (a, sets_status) in agents.into_iter().zip(sets_status) {
+            self.insert_agent(a, !sets_status);
+        }
+    }
+
+    /// Replaces the tools disabled by the previous policy file and records
+    /// what changed.
+    fn replace_file_tools(&self, disabled: Vec<(String, String)>) {
+        let (before, after) = {
+            let mut tools = write(&self.inner.disabled_tools);
+            let pairs = |tools: &[DisabledTool]| -> Vec<(String, String)> {
+                tools
+                    .iter()
+                    .map(|t| (t.pattern.clone(), t.reason.clone()))
+                    .collect()
+            };
+            let before = pairs(&tools);
+            tools.retain(|t| !t.from_file);
+            for new in from_file(disabled) {
+                if tools.iter().all(|t| t.pattern != new.pattern) {
+                    tools.push(new);
+                }
+            }
+            (before, pairs(&tools))
+        };
+        for (pattern, reason) in &after {
+            if before.iter().all(|(p, _)| p != pattern) {
+                self.control(ControlAction::DisableTool, pattern, Some(reason.clone()));
+            }
+        }
+        for (pattern, _) in &before {
+            if after.iter().all(|(p, _)| p != pattern) {
+                let reason = "no longer disabled by the policy file".to_string();
+                self.control(ControlAction::EnableTool, pattern, Some(reason));
+            }
         }
     }
 
@@ -406,14 +482,18 @@ impl ControlPlane {
             None => false,
         };
         if found {
-            let action = match status {
-                AgentStatus::Active => ControlAction::Reinstate,
-                AgentStatus::Suspended => ControlAction::Suspend,
-                AgentStatus::Quarantined => ControlAction::Quarantine,
-            };
-            self.control(action, agent, reason);
+            self.status_event(agent, status, reason);
         }
         found
+    }
+
+    fn status_event(&self, agent: &str, status: AgentStatus, reason: Option<String>) {
+        let action = match status {
+            AgentStatus::Active => ControlAction::Reinstate,
+            AgentStatus::Suspended => ControlAction::Suspend,
+            AgentStatus::Quarantined => ControlAction::Quarantine,
+        };
+        self.control(action, agent, reason);
     }
 
     /// Kill switch for one agent: every later model call and tool call is
@@ -440,18 +520,23 @@ impl ControlPlane {
         let (pattern, reason) = (pattern.into(), reason.into());
         {
             let mut d = write(&self.inner.disabled_tools);
-            d.retain(|(p, _)| *p != pattern);
-            d.push((pattern.clone(), reason.clone()));
+            d.retain(|t| t.pattern != pattern);
+            d.push(DisabledTool {
+                pattern: pattern.clone(),
+                reason: reason.clone(),
+                from_file: false,
+            });
         }
         self.control(ControlAction::DisableTool, &pattern, Some(reason));
     }
 
-    /// Removes a pattern added with [`disable_tool`](Self::disable_tool).
+    /// Removes a pattern added with [`disable_tool`](Self::disable_tool) or by
+    /// a policy file. The next file that lists it disables it again.
     pub fn enable_tool(&self, pattern: &str) -> bool {
         let removed = {
             let mut d = write(&self.inner.disabled_tools);
             let before = d.len();
-            d.retain(|(p, _)| p != pattern);
+            d.retain(|t| t.pattern != pattern);
             d.len() != before
         };
         if removed {
@@ -462,7 +547,10 @@ impl ControlPlane {
 
     /// Disabled tool patterns and their reasons.
     pub fn disabled_tools(&self) -> Vec<(String, String)> {
-        read(&self.inner.disabled_tools).clone()
+        read(&self.inner.disabled_tools)
+            .iter()
+            .map(|t| (t.pattern.clone(), t.reason.clone()))
+            .collect()
     }
 
     /// Why `agent` must stop now, if it must: it is suspended, or it is not
@@ -723,10 +811,10 @@ impl ControlPlane {
         let tool = request.target();
         read(&self.inner.disabled_tools)
             .iter()
-            .find(|(p, _)| glob_match(p, tool))
-            .map(|(_, reason)| {
+            .find(|t| glob_match(&t.pattern, tool))
+            .map(|t| {
                 Verdict::new(
-                    Decision::deny(format!("tool `{tool}` is disabled: {reason}")),
+                    Decision::deny(format!("tool `{tool}` is disabled: {}", t.reason)),
                     Some(POLICY_KILL_SWITCH.into()),
                 )
             })

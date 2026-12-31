@@ -11,8 +11,8 @@ use sinew_core::{
 };
 use sinew_govern::{
     AgentBudget, AgentProfile, AgentStatus, ControlAction, ControlPlane, Decision, Identity,
-    MemoryDecisionSink, Request, Rule, POLICY_BUDGET, POLICY_KILL_SWITCH, POLICY_QUARANTINE,
-    POLICY_REGISTRY, REDACTED,
+    MemoryDecisionSink, PolicyFile, Request, Rule, POLICY_BUDGET, POLICY_KILL_SWITCH,
+    POLICY_QUARANTINE, POLICY_REGISTRY, REDACTED,
 };
 use sinew_graph::{
     prebuilt::{AgentState, ReactAgent, GATE_STOP_PREFIX},
@@ -521,4 +521,102 @@ async fn react_agent_gate_resolves_identity_per_request() {
         tool_decisions[1].verdict.decision,
         Decision::Deny { .. }
     ));
+}
+
+/// Control events since the last call, without the policy updates.
+fn actions(sink: &MemoryDecisionSink, seen: &mut usize) -> Vec<(ControlAction, String)> {
+    let events = sink.controls();
+    let new = events[*seen..]
+        .iter()
+        .filter(|e| e.action != ControlAction::UpdatePolicies)
+        .map(|e| (e.action, e.target.clone()))
+        .collect();
+    *seen = events.len();
+    new
+}
+
+#[test]
+fn reloading_a_policy_file_keeps_operator_actions() {
+    use ControlAction::{DisableTool, EnableTool, Register, Reinstate};
+
+    let file = |text: &str| PolicyFile::from_json_str(text).unwrap();
+    let plain = r#"{"version": 1, "agents": [{"id": "bot"}, {"id": "aux"}],
+        "disabled_tools": [{"tool": "shell"}]}"#;
+    let sink = Arc::new(MemoryDecisionSink::new());
+    let cp = ControlPlane::builder()
+        .policy_file(file(plain))
+        .sink(sink.clone())
+        .build();
+    cp.suspend("bot", "leaked key");
+    cp.quarantine("aux", "odd calls");
+    cp.disable_tool("deploy", "incident 7");
+    let mut seen = 0;
+    actions(&sink, &mut seen);
+
+    // The file says nothing about the status or about `deploy`.
+    cp.apply_file(file(plain));
+    let bot = cp.agent("bot").unwrap();
+    assert_eq!(bot.status, AgentStatus::Suspended);
+    assert_eq!(bot.status_reason.as_deref(), Some("leaked key"));
+    assert_eq!(cp.status("aux"), Some(AgentStatus::Quarantined));
+    assert!(cp.stop_reason("bot").is_some());
+    let tools: Vec<String> = cp.disabled_tools().into_iter().map(|(p, _)| p).collect();
+    assert_eq!(tools, ["deploy", "shell"]);
+    assert_eq!(
+        actions(&sink, &mut seen),
+        [(Register, "bot".into()), (Register, "aux".into())]
+    );
+
+    // An explicit status wins and leaves a trace, and so does a tool that the
+    // file no longer disables or disables now.
+    cp.apply_file(file(
+        r#"{"version": 1, "agents": [{"id": "bot", "status": "active"}],
+            "disabled_tools": [{"tool": "wipe"}]}"#,
+    ));
+    assert_eq!(cp.status("bot"), Some(AgentStatus::Active));
+    assert_eq!(cp.agent("bot").unwrap().status_reason, None);
+    assert_eq!(
+        actions(&sink, &mut seen),
+        [
+            (DisableTool, "wipe".into()),
+            (EnableTool, "shell".into()),
+            (Register, "bot".into()),
+            (Reinstate, "bot".into()),
+        ]
+    );
+    assert!(cp.enable_tool("deploy"));
+}
+
+#[test]
+fn registering_an_agent_again_records_a_change_of_status() {
+    let sink = Arc::new(MemoryDecisionSink::new());
+    let cp = ControlPlane::builder().sink(sink.clone()).build();
+    cp.register(AgentProfile::new("bot"));
+    cp.suspend("bot", "leaked key");
+    let mut seen = 0;
+    actions(&sink, &mut seen);
+    cp.register(AgentProfile::new("bot"));
+    assert_eq!(
+        actions(&sink, &mut seen),
+        [
+            (ControlAction::Register, "bot".into()),
+            (ControlAction::Reinstate, "bot".into())
+        ]
+    );
+}
+
+#[cfg(feature = "yaml")]
+#[test]
+fn a_yaml_file_keeps_or_sets_the_status() {
+    let cp = ControlPlane::builder().build();
+    cp.register(AgentProfile::new("bot"));
+    cp.suspend("bot", "leaked key");
+    let apply = |status: &str| {
+        let text = format!("version: 1\nagents:\n  - id: bot\n{status}");
+        cp.apply_file(PolicyFile::from_yaml_str(&text).unwrap());
+        cp.status("bot").unwrap()
+    };
+    assert_eq!(apply(""), AgentStatus::Suspended);
+    assert_eq!(apply("    status: quarantined\n"), AgentStatus::Quarantined);
+    assert_eq!(apply("    status: active\n"), AgentStatus::Active);
 }

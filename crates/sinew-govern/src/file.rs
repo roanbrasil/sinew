@@ -51,7 +51,7 @@ use crate::{
     condition::Condition,
     decision::Decision,
     policy::{Defaults, Policy, RateKey, RateLimit, Rule},
-    registry::AgentProfile,
+    registry::{AgentProfile, AgentStatus},
     request::RequestKind,
     time::{parse_hhmm, parse_offset, TimeWindow, Weekday},
     GovernError,
@@ -69,6 +69,20 @@ struct RawFile {
     disabled_tools: Vec<RawDisabled>,
     #[serde(default)]
     policies: Vec<RawPolicy>,
+}
+
+/// Reads only which agents set `status`, which [`AgentProfile`] cannot tell
+/// from the default.
+#[derive(Debug, Deserialize)]
+struct RawStatuses {
+    #[serde(default)]
+    agents: Vec<RawStatus>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawStatus {
+    #[serde(default)]
+    status: Option<AgentStatus>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -158,6 +172,8 @@ struct RawRate {
 /// ```
 pub struct PolicyFile {
     agents: Vec<AgentProfile>,
+    /// For each agent, whether the file sets its status.
+    sets_status: Vec<bool>,
     policies: Vec<Arc<dyn Policy>>,
     defaults: Option<Defaults>,
     disabled_tools: Vec<(String, String)>,
@@ -183,7 +199,9 @@ impl PolicyFile {
                 strip_position(&e.to_string()),
             )
         })?;
-        Self::from_raw(raw)
+        let statuses = serde_json::from_str(text)
+            .map_err(|e| GovernError::file("agents", strip_position(&e.to_string())))?;
+        Self::from_raw(raw, statuses)
     }
 
     /// Parses a YAML policy file (feature `yaml`, on by default).
@@ -196,7 +214,9 @@ impl PolicyFile {
                 .unwrap_or_else(|| "document".into());
             GovernError::file(location, strip_position(&e.to_string()))
         })?;
-        Self::from_raw(raw)
+        let statuses = serde_norway::from_str(text)
+            .map_err(|e| GovernError::file("agents", strip_position(&e.to_string())))?;
+        Self::from_raw(raw, statuses)
     }
 
     /// Reads a policy file: `.json` as JSON, `.yaml` / `.yml` as YAML.
@@ -242,6 +262,11 @@ impl PolicyFile {
         &self.disabled_tools
     }
 
+    /// For each agent, whether the file sets its status.
+    pub(crate) fn sets_status(&self) -> &[bool] {
+        &self.sets_status
+    }
+
     #[allow(clippy::type_complexity)]
     pub(crate) fn into_parts(
         self,
@@ -259,7 +284,7 @@ impl PolicyFile {
         )
     }
 
-    fn from_raw(raw: RawFile) -> Result<Self, GovernError> {
+    fn from_raw(raw: RawFile, statuses: RawStatuses) -> Result<Self, GovernError> {
         if raw.version != 1 {
             return Err(GovernError::file(
                 "version",
@@ -300,6 +325,7 @@ impl PolicyFile {
             .collect();
         Ok(Self {
             agents: raw.agents,
+            sets_status: statuses.agents.iter().map(|a| a.status.is_some()).collect(),
             policies,
             defaults: raw.defaults,
             disabled_tools,
