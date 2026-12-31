@@ -130,6 +130,10 @@ pub struct HarnessState {
     /// Tool calls of the last assistant message, waiting to run.
     #[serde(default)]
     pub pending: Vec<PendingCall>,
+    /// Identifies the model step that asked for `pending`, for the ledger
+    /// keys of those calls.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub tool_scope: String,
     /// Tools the user approved "always" in this thread.
     #[serde(default)]
     pub always_allow: Vec<String>,

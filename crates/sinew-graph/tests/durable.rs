@@ -8,7 +8,8 @@ use std::sync::{
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use sinew_core::{
-    mock::ScriptedModel, tool::idempotency_key, Message, Role, Tool, ToolBox, ToolCall, ToolSpec,
+    context::ContextPolicy, mock::ScriptedModel, tool::idempotency_key, Message, Role, Tool,
+    ToolBox, ToolCall, ToolSpec,
 };
 use sinew_graph::{
     durable::{unknown_outcome_reply, UnknownOutcome},
@@ -221,4 +222,122 @@ async fn without_a_ledger_tools_run_as_before() {
         f.charge_keys.lock().unwrap()[0].is_empty(),
         "no key outside durable runs"
     );
+}
+
+/// A model that asks for the same charge with the same call id every time.
+fn repeating(turns: usize) -> Arc<ScriptedModel> {
+    let charge = ToolCall {
+        id: "call_0".into(),
+        name: "charge".into(),
+        arguments: json!({"usd": 10}),
+    };
+    let turn = [
+        Message::assistant_with_tools("", vec![charge]),
+        Message::assistant("done"),
+    ];
+    Arc::new(ScriptedModel::new((0..turns).flat_map(|_| turn.clone())))
+}
+
+#[tokio::test]
+async fn a_restarted_thread_runs_its_calls_again() {
+    let f = fixture(false, false);
+    let agent = ReactAgent::new(repeating(3), f.tools.clone())
+        .compile()
+        .unwrap()
+        .with_checkpointer(MemoryCheckpointer::new());
+    for _ in 0..3 {
+        let out = agent.run("t", input()).await.unwrap();
+        assert!(out.state().tool_scope.is_empty());
+    }
+    assert_eq!(f.charge.load(Ordering::SeqCst), 3);
+    let keys = f.charge_keys.lock().unwrap();
+    assert!(keys[0] != keys[1] && keys[1] != keys[2], "{keys:?}");
+}
+
+#[tokio::test]
+async fn calls_run_when_the_stored_history_shrinks() {
+    let f = fixture(false, false);
+    // The budget holds one of the long questions, so every turn starts with
+    // a stored history of one message.
+    let agent = ReactAgent::new(repeating(3), f.tools.clone())
+        .context_policy(ContextPolicy::trimming(600))
+        .persist_context(true)
+        .compile()
+        .unwrap()
+        .with_checkpointer(MemoryCheckpointer::new());
+    let mut state = AgentState::default();
+    for turn in 1..=3 {
+        state.messages.push(Message::user("charge ".repeat(250)));
+        state = agent.run("t", Some(state)).await.unwrap().state().clone();
+        assert_eq!(state.messages.len(), 4, "the history was not trimmed");
+        assert_eq!(f.charge.load(Ordering::SeqCst), turn);
+    }
+}
+
+#[tokio::test]
+async fn equal_calls_in_one_step_both_run_and_replay_after_a_crash() {
+    let f = fixture(true, false);
+    let call = |name: &str| ToolCall {
+        id: "call_0".into(),
+        name: name.into(),
+        arguments: json!({}),
+    };
+    let model = Arc::new(ScriptedModel::new([
+        Message::assistant_with_tools("", vec![call("charge"), call("charge"), call("lookup")]),
+        Message::assistant("done"),
+    ]));
+    let agent = ReactAgent::new(model, f.tools.clone())
+        .compile()
+        .unwrap()
+        .with_checkpointer(MemoryCheckpointer::new());
+    crash(agent.run("t", input())).await;
+    assert_eq!(f.charge.load(Ordering::SeqCst), 2);
+    agent.run("t", None).await.unwrap();
+    assert_eq!(f.charge.load(Ordering::SeqCst), 2);
+}
+
+/// A run saved by a version without `tool_scope`, with a finished charge.
+#[tokio::test]
+async fn calls_in_progress_during_an_upgrade_are_not_repeated() {
+    use sinew_graph::{Checkpoint, Checkpointer, PendingTask, ToolEntry};
+
+    let calls = vec![ToolCall {
+        id: "c1".into(),
+        name: "charge".into(),
+        arguments: json!({"usd": 10}),
+    }];
+    let messages = [
+        Message::user("charge"),
+        Message::assistant_with_tools("", calls),
+    ];
+    let store = MemoryCheckpointer::new();
+    let tasks = vec![PendingTask::new("tools", None)];
+    store
+        .put(Checkpoint::new(
+            "t",
+            1,
+            tasks,
+            json!({ "messages": messages }),
+        ))
+        .await
+        .unwrap();
+    let content = "charged before the upgrade".to_string();
+    store
+        .put_tool_entry(
+            "t",
+            "/tools/1/c1/58b996e82803ef33",
+            &ToolEntry::Done { content },
+        )
+        .await
+        .unwrap();
+
+    let f = fixture(false, false);
+    let model = Arc::new(ScriptedModel::new([Message::assistant("done")]));
+    let agent = ReactAgent::new(model, f.tools.clone())
+        .compile()
+        .unwrap()
+        .with_checkpointer(store);
+    let out = agent.run("t", None).await.unwrap();
+    assert_eq!(tool_results(out.state()), ["charged before the upgrade"]);
+    assert_eq!(f.charge.load(Ordering::SeqCst), 0);
 }
