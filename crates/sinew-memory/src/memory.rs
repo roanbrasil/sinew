@@ -171,10 +171,16 @@ impl Memory {
         self.status == MemoryStatus::Quarantined
     }
 
+    /// Age of this memory in milliseconds relative to `now_ms`
+    /// (measured from `updated_at`, saturating at 0).
+    pub fn age_ms(&self, now_ms: u64) -> u64 {
+        now_ms.saturating_sub(self.updated_at)
+    }
+
     /// Whether this memory is older than `ttl_ms` relative to `now_ms`
     /// (measured from `updated_at`).
     pub fn is_expired_at(&self, now_ms: u64, ttl_ms: u64) -> bool {
-        now_ms.saturating_sub(self.updated_at) > ttl_ms
+        self.age_ms(now_ms) > ttl_ms
     }
 
     /// Whether this memory is older than `ttl_ms` relative to the current time.
@@ -272,4 +278,20 @@ pub(crate) fn now_millis() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as u64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn age_ms_measures_from_updated_at_and_saturates() {
+        let mut mem = Memory::new("likes rust", MemoryKind::Preference);
+        mem.created_at = 1_000;
+        mem.updated_at = 2_500;
+
+        assert_eq!(mem.age_ms(3_000), 500);
+        assert_eq!(mem.age_ms(2_500), 0);
+        assert_eq!(mem.age_ms(2_000), 0);
+    }
 }
