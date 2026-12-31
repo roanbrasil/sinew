@@ -383,3 +383,46 @@ impl<T: ChatModel + ?Sized> ChatModel for Arc<T> {
         (**self).capabilities()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn metadata_defaults_empty() {
+        let req = ChatRequest::from("hello");
+        assert!(req.metadata.is_empty());
+        assert_eq!(req.metadata_get("tier"), None);
+        assert!(!req.has_metadata("tier", "pro"));
+    }
+
+    #[test]
+    fn with_metadata_sets_and_overwrites_keys() {
+        let req = ChatRequest::from("hello")
+            .with_metadata("tier", "free")
+            .with_metadata("region", "us-east")
+            .with_metadata("tier", "pro");
+
+        assert_eq!(req.metadata.len(), 2);
+        assert_eq!(req.metadata_get("tier"), Some("pro"));
+        assert_eq!(req.metadata_get("region"), Some("us-east"));
+        assert_eq!(req.metadata_get("missing"), None);
+
+        assert!(req.has_metadata("tier", "pro"));
+        assert!(!req.has_metadata("tier", "free"));
+        assert!(!req.has_metadata("missing", "pro"));
+    }
+
+    #[test]
+    fn metadata_serde_roundtrip_and_skip_when_empty() {
+        let empty = ChatRequest::from("hello");
+        let empty_json = serde_json::to_value(&empty).unwrap();
+        assert!(empty_json.get("metadata").is_none());
+
+        let with_meta = ChatRequest::from("hello").with_metadata("tenant", "acme");
+        let json = serde_json::to_string(&with_meta).unwrap();
+        let decoded: ChatRequest = serde_json::from_str(&json).unwrap();
+        assert!(decoded.has_metadata("tenant", "acme"));
+        assert_eq!(decoded.metadata_get("tenant"), Some("acme"));
+    }
+}
