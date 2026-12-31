@@ -875,6 +875,11 @@ async fn execute(state: AppState, plan: Plan, events: Events) -> Value {
         .collect();
     let trace_error = match state.store.ingest(&runs).await {
         Ok(_) => {
+            state.metrics.observe(
+                &state.store,
+                &runs,
+                crate::server::IngestEndpoint::Playground,
+            );
             if let Some(engine) = &state.engine {
                 engine.submit(runs);
             }

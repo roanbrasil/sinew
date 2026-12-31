@@ -64,12 +64,22 @@ pub(crate) struct AppState {
     pub(crate) eval_slots: Arc<tokio::sync::Semaphore>,
 }
 
+/// Which path recorded runs into the store, used as the `endpoint` label of
+/// `sinew_scope_ingested_runs_total`.
+pub(crate) enum IngestEndpoint {
+    Runs,
+    Otlp,
+    Playground,
+}
+
 /// Run metrics of ingested runs plus ingest counters, for `GET /metrics`.
 pub(crate) struct IngestMetrics {
     runs: MetricsSink,
-    /// Runs accepted through `POST /api/runs` and `POST /v1/traces`.
+    /// Runs accepted through `POST /api/runs`, `POST /v1/traces` and
+    /// `POST /api/playground/run`.
     ingested_api: AtomicU64,
     ingested_otlp: AtomicU64,
+    ingested_playground: AtomicU64,
 }
 
 impl IngestMetrics {
@@ -78,12 +88,13 @@ impl IngestMetrics {
             runs: MetricsSink::new(),
             ingested_api: AtomicU64::new(0),
             ingested_otlp: AtomicU64::new(0),
+            ingested_playground: AtomicU64::new(0),
         }
     }
 
     /// Aggregates stored runs, priced with the store's pricing table so the
     /// cost matches the UI.
-    fn observe(&self, store: &Store, runs: &[(String, Run)], otlp: bool) {
+    pub(crate) fn observe(&self, store: &Store, runs: &[(String, Run)], endpoint: IngestEndpoint) {
         let pricing = store.pricing();
         for (project, run) in runs {
             let cost = run_cost(&pricing, run, run_model(run).as_deref());
@@ -92,10 +103,10 @@ impl IngestMetrics {
                 &RunContext::new().project(project.clone()).cost_usd(cost),
             );
         }
-        let counter = if otlp {
-            &self.ingested_otlp
-        } else {
-            &self.ingested_api
+        let counter = match endpoint {
+            IngestEndpoint::Runs => &self.ingested_api,
+            IngestEndpoint::Otlp => &self.ingested_otlp,
+            IngestEndpoint::Playground => &self.ingested_playground,
         };
         counter.fetch_add(runs.len() as u64, Ordering::Relaxed);
     }
@@ -434,6 +445,7 @@ async fn metrics(State(state): State<AppState>) -> Result<Response, ApiError> {
     for (endpoint, n) in [
         ("runs", &state.metrics.ingested_api),
         ("otlp", &state.metrics.ingested_otlp),
+        ("playground", &state.metrics.ingested_playground),
     ] {
         enc.sample(
             name,
@@ -517,7 +529,9 @@ async fn ingest_runs(
         runs.push((project.clone(), run));
     }
     let result = state.store.ingest(&runs).await?;
-    state.metrics.observe(&state.store, &runs, false);
+    state
+        .metrics
+        .observe(&state.store, &runs, IngestEndpoint::Runs);
     if let Some(engine) = &state.engine {
         engine.submit(runs);
     }
@@ -542,7 +556,9 @@ async fn ingest_otlp(
     let runs = otlp::otlp_to_runs(&body, header_project(&headers).as_deref())
         .map_err(ApiError::bad_request)?;
     state.store.ingest(&runs).await?;
-    state.metrics.observe(&state.store, &runs, true);
+    state
+        .metrics
+        .observe(&state.store, &runs, IngestEndpoint::Otlp);
     if let Some(engine) = &state.engine {
         engine.submit(runs);
     }
