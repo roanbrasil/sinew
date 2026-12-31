@@ -358,6 +358,34 @@ impl Verifier for ContainsVerifier {
     }
 }
 
+/// Deterministic verifier that checks whether a candidate is non-empty after
+/// trimming leading and trailing whitespace.
+pub struct NonEmptyVerifier {
+    name: String,
+}
+
+impl NonEmptyVerifier {
+    /// Creates a new non-empty verifier.
+    pub fn new(name: impl Into<String>) -> Self {
+        Self { name: name.into() }
+    }
+}
+
+#[async_trait]
+impl Verifier for NonEmptyVerifier {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    async fn verify(&self, candidate: &str) -> Verdict {
+        if candidate.trim().is_empty() {
+            Verdict::fail(0.0, "empty output")
+        } else {
+            Verdict::pass(1.0, "non-empty output")
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -443,5 +471,19 @@ mod tests {
         assert_eq!(outcome.best.message.content, "perfect answer");
         assert_eq!(outcome.samples_used, 2);
         assert!(outcome.stopped_early);
+    }
+
+    #[tokio::test]
+    async fn non_empty_verifier_checks_trimmed_content() {
+        let verifier = NonEmptyVerifier::new("non_empty");
+        assert_eq!(verifier.name(), "non_empty");
+
+        let empty = verifier.verify("   \n\t  ").await;
+        assert!(!empty.passed);
+        assert_eq!(empty.score, 0.0);
+
+        let ok = verifier.verify("  hello  ").await;
+        assert!(ok.passed);
+        assert_eq!(ok.score, 1.0);
     }
 }
