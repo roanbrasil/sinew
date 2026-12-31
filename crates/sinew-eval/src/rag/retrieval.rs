@@ -309,3 +309,36 @@ impl RagMetric for RetrievalMetric {
             .with_details(json!({"retrieved": retrieved, "relevant": relevant, "ranks": ranks}))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::citation_recall;
+
+    #[test]
+    fn citation_recall_empty_input() {
+        assert_eq!(citation_recall(""), 1.0);
+        assert_eq!(citation_recall("   . ! ?  "), 1.0);
+    }
+
+    #[test]
+    fn citation_recall_all_cited() {
+        assert_eq!(
+            citation_recall("Earth orbits the Sun [1]. Water boils at 100C [doc-2]!"),
+            1.0
+        );
+    }
+
+    #[test]
+    fn citation_recall_partial_cited() {
+        assert_eq!(
+            citation_recall("Earth orbits the Sun [1]. Water boils at 100C."),
+            0.5
+        );
+    }
+
+    #[test]
+    fn citation_recall_empty_brackets() {
+        assert_eq!(citation_recall("Unsupported claim []."), 0.0);
+        assert_eq!(citation_recall("Claim one []. Claim two [1]."), 0.5);
+    }
+}
