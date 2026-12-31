@@ -137,6 +137,7 @@ pub use sqlite::SqliteAuditStore;
 pub use verify::{verify_store, AuditProblem, AuditReport, ChainVerifier, VerifyOptions};
 
 use crate::{
+    decision::Decision,
     request::now_ms,
     sink::{ControlAction, ControlEvent, DecisionEvent, DecisionSink},
 };
@@ -473,6 +474,7 @@ struct LogInner {
     redactor: Option<Redactor>,
     signer: Option<AuditSigner>,
     checkpoint_every: Option<u64>,
+    fail_closed: bool,
     failures: AtomicU64,
     last_error: Mutex<Option<String>>,
     queue: OnceLock<mpsc::UnboundedSender<Msg>>,
@@ -484,6 +486,7 @@ pub struct AuditLogBuilder {
     redactor: Option<Redactor>,
     signer: Option<AuditSigner>,
     checkpoint_every: Option<u64>,
+    fail_closed: bool,
 }
 
 impl AuditLogBuilder {
@@ -516,6 +519,13 @@ impl AuditLogBuilder {
         self
     }
 
+    /// When enabled, [`AuditLog::record_decision_or_deny`] returns
+    /// [`Decision::Deny`] if appending the audit entry fails (default: `false`).
+    pub fn fail_closed(mut self, enabled: bool) -> Self {
+        self.fail_closed = enabled;
+        self
+    }
+
     pub fn build(self) -> AuditLog {
         AuditLog {
             inner: Arc::new(LogInner {
@@ -524,6 +534,7 @@ impl AuditLogBuilder {
                 redactor: self.redactor,
                 signer: self.signer,
                 checkpoint_every: self.checkpoint_every,
+                fail_closed: self.fail_closed,
                 failures: AtomicU64::new(0),
                 last_error: Mutex::new(None),
                 queue: OnceLock::new(),
@@ -575,6 +586,7 @@ impl fmt::Debug for AuditLog {
         f.debug_struct("AuditLog")
             .field("signed", &self.inner.signer.is_some())
             .field("checkpoint_every", &self.inner.checkpoint_every)
+            .field("fail_closed", &self.inner.fail_closed)
             .field("failures", &self.failures())
             .finish_non_exhaustive()
     }
@@ -592,6 +604,30 @@ impl AuditLog {
             redactor: Some(Redactor::new()),
             signer: None,
             checkpoint_every: None,
+            fail_closed: false,
+        }
+    }
+
+    /// Whether [`record_decision_or_deny`](Self::record_decision_or_deny)
+    /// denies requests when an audit write fails.
+    pub fn is_fail_closed(&self) -> bool {
+        self.inner.fail_closed
+    }
+
+    /// Appends `event` to the audit log. If the write fails, records the
+    /// failure and — when [`AuditLogBuilder::fail_closed`] is enabled —
+    /// returns [`Decision::Deny`] so the caller refuses the request.
+    pub async fn record_decision_or_deny(&self, event: &DecisionEvent) -> Decision {
+        match self.append(AuditKind::Decision, json!(event)).await {
+            Ok(_) => event.verdict.decision.clone(),
+            Err(e) => {
+                self.fail(e.to_string());
+                if self.inner.fail_closed {
+                    Decision::deny(format!("audit log write failed: {e}"))
+                } else {
+                    event.verdict.decision.clone()
+                }
+            }
         }
     }
 

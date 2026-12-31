@@ -512,3 +512,39 @@ async fn failed_periodic_checkpoint_keeps_the_entry() {
     );
     assert_eq!(log.append(AuditKind::Other, json!(2)).await.unwrap().seq, 1);
 }
+
+#[tokio::test]
+async fn fail_closed_denies_when_audit_write_fails() {
+    use sinew_govern::Decision;
+
+    let event = DecisionEvent {
+        id: "dec-1".into(),
+        time_ms: 1,
+        request: Request::tool("billing-bot", "get_invoice", json!({"id": 7})),
+        verdict: Verdict::new(Decision::Allow, None),
+    };
+
+    // Default (fail-open): returns original decision and records the failure.
+    let open = AuditLog::new(Arc::new(BrokenStore));
+    assert!(!open.is_fail_closed());
+    assert_eq!(open.record_decision_or_deny(&event).await, Decision::Allow);
+    assert_eq!(open.failures(), 1);
+    assert_eq!(open.last_error().as_deref(), Some("audit store: disk full"));
+
+    // Fail-closed: denies the request and records the failure.
+    let closed = AuditLog::builder(Arc::new(BrokenStore))
+        .fail_closed(true)
+        .build();
+    assert!(closed.is_fail_closed());
+    let d = closed.record_decision_or_deny(&event).await;
+    assert!(d.is_denied());
+    assert!(d.reason().unwrap().contains("disk full"));
+    assert_eq!(closed.failures(), 1);
+
+    // Fail-closed with a working store: allows and writes the entry.
+    let store = Arc::new(MemoryAuditStore::new());
+    let ok = AuditLog::builder(store.clone()).fail_closed(true).build();
+    assert_eq!(ok.record_decision_or_deny(&event).await, Decision::Allow);
+    assert_eq!(ok.failures(), 0);
+    assert_eq!(store.snapshot().len(), 1);
+}
