@@ -1958,4 +1958,59 @@ mod tests {
         assert!(text.contains("2. fetch({}) -> error: tim…"));
         assert!(text.contains("model calls: 3, tokens: 12, cost: $0.001000"));
     }
+
+    #[tokio::test]
+    async fn trajectory_match_partial_credit() {
+        let expected = Trajectory::new()
+            .tool("search", json!({"q": "rust"}))
+            .tool("fetch", json!({"url": "https://example.com"}))
+            .tool("summarize", json!({}));
+        let two_of_three = Trajectory::new()
+            .tool("search", json!({"q": "rust"}))
+            .tool("fetch", json!({"url": "https://example.com"}));
+        let none_matched = Trajectory::new().tool("other", json!({}));
+
+        let input_two = TrajectoryInput::new(&two_of_three).with_expected(&expected);
+        let input_none = TrajectoryInput::new(&none_matched).with_expected(&expected);
+
+        // Disabled (default): binary 0.0 on mismatch.
+        assert_eq!(
+            TrajectoryMatch::exact().evaluate(input_two).await.score,
+            0.0
+        );
+
+        // Enabled: fractional score = matched / expected.len().
+        let score = TrajectoryMatch::exact()
+            .partial_credit(true)
+            .evaluate(input_two)
+            .await;
+        assert!((score.score - (2.0 / 3.0)).abs() < 1e-12);
+
+        let score_superset = TrajectoryMatch::superset()
+            .partial_credit(true)
+            .evaluate(input_two)
+            .await;
+        assert!((score_superset.score - (2.0 / 3.0)).abs() < 1e-12);
+
+        let score_none = TrajectoryMatch::exact()
+            .partial_credit(true)
+            .evaluate(input_none)
+            .await;
+        assert_eq!(score_none.score, 0.0);
+
+        // Empty expected with non-empty actual yields 0.0.
+        let empty = Trajectory::new();
+        let score_empty = TrajectoryMatch::exact()
+            .partial_credit(true)
+            .evaluate(TrajectoryInput::new(&none_matched).with_expected(&empty))
+            .await;
+        assert_eq!(score_empty.score, 0.0);
+
+        // Full match still scores 1.0.
+        let score_full = TrajectoryMatch::exact()
+            .partial_credit(true)
+            .evaluate(TrajectoryInput::new(&expected).with_expected(&expected))
+            .await;
+        assert_eq!(score_full.score, 1.0);
+    }
 }
