@@ -137,6 +137,16 @@ impl BpmnProcess {
         &self.flows
     }
 
+    /// Returns the number of registered elements.
+    pub fn element_count(&self) -> usize {
+        self.elements.len()
+    }
+
+    /// Returns the number of registered sequence flows.
+    pub fn flow_count(&self) -> usize {
+        self.flows.len()
+    }
+
     /// Validates structural invariants (at least one start/end and valid flow endpoints).
     pub fn validate(&self) -> Result<(), BpmnError> {
         let has_start = self
@@ -354,5 +364,21 @@ mod tests {
             .add_flow("f2", "a", "a", Some("retry"))
             .add_flow("f3", "a", "end", None);
         assert!(!self_loop.is_acyclic());
+    }
+
+    #[test]
+    fn counts_elements_and_flows() {
+        let mut p = BpmnProcess::new("summary");
+        assert_eq!(p.element_count(), 0);
+        assert_eq!(p.flow_count(), 0);
+
+        p.add_element("start", BpmnElement::StartEvent, "Start")
+            .add_element("task", BpmnElement::ServiceTask, "Work")
+            .add_element("end", BpmnElement::EndEvent, "End")
+            .add_flow("f1", "start", "task", None)
+            .add_flow("f2", "task", "end", None);
+
+        assert_eq!(p.element_count(), 3);
+        assert_eq!(p.flow_count(), 2);
     }
 }
