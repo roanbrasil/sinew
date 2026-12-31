@@ -471,4 +471,43 @@ mod tests {
         assert!(text.contains("Hello") && text.contains("there"), "{text}");
         assert!(!text.contains("x()"));
     }
+
+    #[test]
+    fn parse_charset_extracts_parameter() {
+        assert_eq!(parse_charset("text/html"), None);
+        assert_eq!(parse_charset("text/html; charset=utf-8"), Some("utf-8"));
+        assert_eq!(
+            parse_charset("text/html; charset=\"ISO-8859-1\""),
+            Some("ISO-8859-1")
+        );
+        assert_eq!(
+            parse_charset("text/plain; foo=bar; CHARSET = \"latin-1\" "),
+            Some("latin-1")
+        );
+        assert_eq!(parse_charset("text/plain; foo=bar"), None);
+    }
+
+    #[test]
+    fn decode_body_handles_utf8_and_latin1() {
+        // Default UTF-8 when charset is absent.
+        assert_eq!(decode_body("café".as_bytes(), "text/plain"), "café");
+        // Quoted UTF-8 charset.
+        assert_eq!(
+            decode_body("café".as_bytes(), "text/html; charset=\"utf-8\""),
+            "café"
+        );
+        // ISO-8859-1 / Latin-1 / windows-1252 single-byte decoding.
+        let latin1_cafe = b"caf\xe9";
+        for ct in [
+            "text/html; charset=iso-8859-1",
+            "text/html; charset=\"ISO-8859-1\"",
+            "text/plain; charset=latin1",
+            "text/plain; charset=latin-1",
+            "text/plain; charset=windows-1252",
+        ] {
+            assert_eq!(decode_body(latin1_cafe, ct), "café", "{ct}");
+        }
+        // Invalid UTF-8 bytes under default UTF-8 become replacement char.
+        assert_eq!(decode_body(latin1_cafe, "text/plain"), "caf\u{FFFD}");
+    }
 }
