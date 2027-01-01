@@ -10,6 +10,10 @@ All notable changes to this project are documented here. The format follows
 
 - `sinew-scope`: the trace page draws the graph of a trace, subgraphs included. It shows the followed path, the superstep of each node, and interrupted and failed nodes. Click a node to go to its runs in the waterfall (#130).
 
+### Fixed
+
+- `sinew-eval`: the report and the latency gate calculate percentiles in the same way (nearest rank). With few results, the report could show a much lower p95 than the one that the gate checked.
+
 ## [0.2.1] - 2026-12-23
 
 ### Security

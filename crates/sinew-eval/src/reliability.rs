@@ -194,6 +194,13 @@ pub fn percentile_ms(results: &[ExampleResult], percentile: u8) -> u64 {
     }
     let mut vals: Vec<u64> = results.iter().map(|r| r.latency_ms).collect();
     vals.sort_unstable();
+    sorted_percentile_ms(&vals, percentile)
+}
+
+pub(crate) fn sorted_percentile_ms(vals: &[u64], percentile: u8) -> u64 {
+    if vals.is_empty() {
+        return 0;
+    }
     let p = percentile.clamp(1, 100) as usize;
     let rank = (p * vals.len()).div_ceil(100).saturating_sub(1);
     vals[rank.min(vals.len() - 1)]

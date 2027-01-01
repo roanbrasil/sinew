@@ -159,13 +159,6 @@ impl Aggregates {
     pub fn from_results(results: &[ExampleResult]) -> Self {
         let mut lat: Vec<u64> = results.iter().map(|r| r.latency_ms).collect();
         lat.sort_unstable();
-        let pct = |p: f64| -> u64 {
-            if lat.is_empty() {
-                0
-            } else {
-                lat[((lat.len() - 1) as f64 * p).round() as usize]
-            }
-        };
         let mut scores: BTreeMap<String, ScoreStats> = BTreeMap::new();
         for s in results.iter().flat_map(|r| &r.scores) {
             let e = scores.entry(s.key.clone()).or_insert(ScoreStats {
@@ -189,8 +182,8 @@ impl Aggregates {
             } else {
                 lat.iter().sum::<u64>() as f64 / lat.len() as f64
             },
-            p50_latency_ms: pct(0.5),
-            p95_latency_ms: pct(0.95),
+            p50_latency_ms: reliability::sorted_percentile_ms(&lat, 50),
+            p95_latency_ms: reliability::sorted_percentile_ms(&lat, 95),
             max_latency_ms: lat.last().copied().unwrap_or(0),
             scores,
         }
@@ -545,6 +538,25 @@ mod tests {
         atomic::{AtomicUsize, Ordering},
         Arc,
     };
+
+    #[test]
+    fn reported_percentiles_match_gates() {
+        for n in [11, 12] {
+            let rows: Vec<ExampleResult> = (0..n)
+                .map(|i| {
+                    serde_json::from_value(json!({
+                        "example_id":"case", "index":i, "inputs":null,
+                        "latency_ms": if i == 0 { 1000 } else { i }
+                    }))
+                    .unwrap()
+                })
+                .collect();
+            let report = Aggregates::from_results(&rows);
+            assert_eq!(report.p50_latency_ms, percentile_ms(&rows, 50));
+            assert_eq!(report.p95_latency_ms, 1000);
+            assert_eq!(report.p95_latency_ms, percentile_ms(&rows, 95));
+        }
+    }
 
     #[tokio::test]
     async fn evaluates_with_bounded_concurrency_and_keeps_order() {
