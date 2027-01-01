@@ -41,8 +41,8 @@ jobs:
         with:
           workspaces: fuzz
       - run: cargo fmt --manifest-path fuzz/Cargo.toml -- --check
-      - run: cargo clippy --manifest-path fuzz/Cargo.toml --all-targets -- -D warnings
-      - run: cargo test --manifest-path fuzz/Cargo.toml
+      - run: cargo clippy --locked --manifest-path fuzz/Cargo.toml --all-targets -- -D warnings
+      - run: cargo test --locked --manifest-path fuzz/Cargo.toml
 
   fuzz:
     # Coverage-guided runs only on the schedule and on demand; pushes and
