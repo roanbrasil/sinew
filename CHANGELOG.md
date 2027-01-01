@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Durable tool calls no longer return an old result for a new call. The ledger key used the number of messages, which repeats after compaction, `persist_context` or a restarted thread, so a server that reuses call ids got an outdated answer and tools with side effects were skipped. Keys now use an id made for each model step, saved as `tool_scope` in `AgentState` and `HarnessState`. Calls in progress during the upgrade keep their old keys (#295).
+
 ### Added
 
 - `sinew-scope`: the trace page draws the graph of a trace, subgraphs included. It shows the followed path, the superstep of each node, and interrupted and failed nodes. Click a node to go to its runs in the waterfall (#130).

@@ -45,10 +45,27 @@ fn fnv1a(bytes: &[u8]) -> u64 {
     h
 }
 
+/// The `position` of each call of a model step for [`tool_call_key`]: its
+/// index within `scope`, an id made for the step and saved with the state.
+///
+/// Without a scope (a run saved by an older version) it is the index of the
+/// assistant message, `messages - 1`, so calls in progress keep their keys.
+#[doc(hidden)]
+pub fn call_scope(scope: String, messages: usize) -> impl Fn(usize) -> String {
+    move |call| {
+        if scope.is_empty() {
+            messages.saturating_sub(1).to_string()
+        } else {
+            format!("{scope}:{call}")
+        }
+    }
+}
+
 /// Ledger key of a tool call: stable across retries and resumes of the same
 /// call, different for every call of a thread. `position` identifies where
-/// the call was requested (e.g. the index of the assistant message), since
-/// some servers reuse call ids across turns.
+/// the call was requested. It must be unique in the thread and saved in the
+/// graph state, because some servers reuse call ids: the length of a history
+/// that can be trimmed or restarted is not enough.
 pub fn tool_call_key(ctx: &NodeContext, position: &str, call: &ToolCall) -> String {
     let args = serde_json::to_string(&call.arguments).unwrap_or_default();
     let digest = fnv1a(format!("{}\u{1f}{args}", call.name).as_bytes());

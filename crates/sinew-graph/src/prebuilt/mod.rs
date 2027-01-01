@@ -39,13 +39,17 @@ pub struct AgentState {
     /// Set by agents built with [`ReactAgent::response_format`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub structured_response: Option<Value>,
+    /// Identifies the model step that asked for the tool calls about to run,
+    /// for their ledger keys. Empty when none are waiting.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub tool_scope: String,
 }
 
 impl AgentState {
     pub fn new(messages: Vec<Message>) -> Self {
         Self {
             messages,
-            structured_response: None,
+            ..Self::default()
         }
     }
     pub fn last(&self) -> Option<&Message> {
@@ -508,6 +512,9 @@ impl ReactAgent {
                 } else {
                     traced_chat(model.as_ref(), req, ctx.tracer.as_ref(), ctx.run.as_ref()).await?
                 };
+                if !resp.message.tool_calls.is_empty() {
+                    s.tool_scope = crate::new_checkpoint_id();
+                }
                 s.messages.push(resp.message);
                 Ok(s)
             }
@@ -528,7 +535,8 @@ impl ReactAgent {
             async move {
                 let calls = s.last().map(|m| m.tool_calls.clone()).unwrap_or_default();
                 // Where these calls were requested, for durable ledger keys.
-                let position = s.messages.len().saturating_sub(1).to_string();
+                let position =
+                    crate::durable::call_scope(std::mem::take(&mut s.tool_scope), s.messages.len());
                 let mut nudged: Vec<RepeatedCall> = Vec::new();
                 if let Some(g) = &guard {
                     let check = g.check(&s.messages);
@@ -639,9 +647,14 @@ impl ReactAgent {
                             .push(Message::tool_result(call.id.clone(), reply));
                         continue;
                     }
-                    let mut result =
-                        crate::durable::durable_tool_call(&tools, call, &ctx, &position, unknown)
-                            .await?;
+                    let mut result = crate::durable::durable_tool_call(
+                        &tools,
+                        call,
+                        &ctx,
+                        &position(i),
+                        unknown,
+                    )
+                    .await?;
                     if let Some(guards) = &tool_guards {
                         result.content = check_tool_result(guards, result.content, &ctx).await?;
                     }

@@ -1191,3 +1191,68 @@ trait ThenHang: std::future::Future + Sized {
     }
 }
 impl<F: std::future::Future> ThenHang for F {}
+
+/// Asks for the same tool call, without an id, once per turn.
+struct RepeatingModel;
+
+#[async_trait]
+impl ChatModel for RepeatingModel {
+    fn name(&self) -> &str {
+        "repeating"
+    }
+    async fn chat(&self, r: ChatRequest) -> sinew_core::Result<ChatResponse> {
+        let answered = r.messages.last().is_some_and(|m| m.role == Role::Tool);
+        let message = if r.tools.is_empty() {
+            Message::assistant("SUMMARY")
+        } else if answered {
+            Message::assistant("done")
+        } else {
+            tool_msg(vec![call("", "order_status", json!({"id": 42}))])
+        };
+        Ok(ChatResponse {
+            message,
+            usage: Usage::default(),
+            model: "repeating".into(),
+        })
+    }
+}
+
+/// Calls without ids get `call_1_0` in every turn, and compaction brings the
+/// history back to a length it had before.
+#[tokio::test]
+async fn equal_calls_run_again_after_compaction() {
+    let runs = Arc::new(AtomicUsize::new(0));
+    let seen = runs.clone();
+    let status = FnTool::new(
+        "order_status",
+        "status",
+        json!({"type": "object"}),
+        move |_: Value| {
+            Ok(json!(format!(
+                "status {}",
+                seen.fetch_add(1, Ordering::SeqCst)
+            )))
+        },
+    );
+    let agent = Agent::builder()
+        .model_arc(Arc::new(RepeatingModel))
+        .instructions("x")
+        .tool(status)
+        .context(sinew_harness::ContextConfig {
+            max_context_tokens: 30,
+            keep_recent: 1,
+            ..Default::default()
+        })
+        .build()
+        .unwrap();
+    for turn in 1..=6 {
+        agent
+            .run("t", "what is the status of my order number 42, please?")
+            .await
+            .unwrap();
+        assert_eq!(runs.load(Ordering::SeqCst), turn);
+        let state = agent.state("t").await.unwrap().unwrap();
+        assert!(state.tool_scope.is_empty());
+        assert!(turn == 1 || state.compactions > 0);
+    }
+}

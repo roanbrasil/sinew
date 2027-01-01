@@ -65,13 +65,18 @@ Replayed calls are emitted as `GraphEvent::Custom` with a `tool_replayed` field.
 
 ## Keys and scope
 
-A ledger key combines the graph namespace, the node, the position of the assistant message that requested the
-call, the call id and a hash of the tool name and arguments. So it is stable when the same superstep re-runs, and
-different for every new call, even when a local server reuses call ids across turns.
+A ledger key combines the graph namespace, the node, an id made for the model step that requested the call, the
+index of the call in that step, the call id and a hash of the tool name and arguments. The step id is saved with the
+state (`tool_scope`). So the key is stable when the same superstep re-runs, and different for every new call, even
+when a server reuses call ids and the history was compacted, trimmed or restarted.
+
+Runs that an older version saved while tools were waiting have no step id. Those calls keep their old keys, so
+finished ones are still not repeated after the upgrade.
 
 What the ledger does **not** cover: work inside a plain custom node (not a tool), and tools called outside the
 prebuilt agents. For those, call `sinew_graph::durable::durable_tool_call` (with a `ToolBox`) or
-`durable_run` (any closure) from your own node.
+`durable_run` (any closure) from your own node. Give each call a `position` that is unique in the thread, and save it
+in your state before the call.
 
 ## Custom checkpointers
 

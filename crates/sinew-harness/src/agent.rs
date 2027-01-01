@@ -9,7 +9,7 @@ use sinew_core::{
     tool_vetting::{ToolFinding, ToolVetter},
     ChatModel, ChatRequest, Message, Role, StreamEvent, StructuredOutput, Tool, ToolBox, ToolSpec,
 };
-use sinew_graph::durable::{durable_run, UnknownOutcome};
+use sinew_graph::durable::{call_scope, durable_run, UnknownOutcome};
 use sinew_graph::prebuilt::{LoopAction, LoopGuard, LOOP_STOP_REPLY};
 use sinew_graph::{
     BoxError, Checkpointer, CompiledGraph, GraphEvent, MemoryCheckpointer, NodeContext, RunOutcome,
@@ -1511,6 +1511,7 @@ async fn agent_node(cfg: &Config, mut s: HarnessState, ctx: NodeContext) -> Resu
         }
     }
     s.pending = pending;
+    s.tool_scope = sinew_graph::new_checkpoint_id();
     Ok(s)
 }
 
@@ -1595,6 +1596,7 @@ async fn permission(
 
 async fn tools_node(cfg: &Config, mut s: HarnessState, ctx: NodeContext) -> Result<HarnessState> {
     let pending = std::mem::take(&mut s.pending);
+    let scope = std::mem::take(&mut s.tool_scope);
     let hctx = hook_ctx(cfg, &s, &ctx);
     if let Some(reason) = hook_stop(cfg, &hctx, StepPhase::BeforeTools).await {
         for p in &pending {
@@ -1615,7 +1617,7 @@ async fn tools_node(cfg: &Config, mut s: HarnessState, ctx: NodeContext) -> Resu
         return Ok(s);
     }
     // Where these calls were requested, for durable ledger keys.
-    let position = s.messages.len().saturating_sub(1).to_string();
+    let position = call_scope(scope, s.messages.len());
     let unknown = match cfg.unknown_outcome {
         UnknownOutcome::Interrupt => UnknownOutcome::Fail,
         u => u,
@@ -1657,28 +1659,32 @@ async fn tools_node(cfg: &Config, mut s: HarnessState, ctx: NodeContext) -> Resu
     }
 
     // Everything else runs concurrently.
-    let runs = pending.iter().zip(&outputs).map(|(p, done)| {
-        let ctx = &ctx;
-        let hctx = &hctx;
-        let position = &position;
-        async move {
-            match done {
-                Some(out) => out.clone(),
-                None if p.decision == CallDecision::Allow => {
-                    let side_effects = cfg
-                        .tools
-                        .get(&p.call.name)
-                        .is_some_and(|t| t.side_effects());
-                    durable_run(ctx, position, &p.call, side_effects, unknown, || {
-                        run_tool(cfg, p, ctx, hctx)
-                    })
-                    .await
-                    .unwrap_or_else(|e| format!("error: {e}"))
+    let runs = pending
+        .iter()
+        .zip(&outputs)
+        .enumerate()
+        .map(|(i, (p, done))| {
+            let ctx = &ctx;
+            let hctx = &hctx;
+            let position = position(i);
+            async move {
+                match done {
+                    Some(out) => out.clone(),
+                    None if p.decision == CallDecision::Allow => {
+                        let side_effects = cfg
+                            .tools
+                            .get(&p.call.name)
+                            .is_some_and(|t| t.side_effects());
+                        durable_run(ctx, &position, &p.call, side_effects, unknown, || {
+                            run_tool(cfg, p, ctx, hctx)
+                        })
+                        .await
+                        .unwrap_or_else(|e| format!("error: {e}"))
+                    }
+                    None => run_tool(cfg, p, ctx, hctx).await,
                 }
-                None => run_tool(cfg, p, ctx, hctx).await,
             }
-        }
-    });
+        });
     let results = join_all(runs).await;
     for (p, out) in pending.iter().zip(results) {
         s.messages
