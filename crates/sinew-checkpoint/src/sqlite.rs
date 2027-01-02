@@ -96,7 +96,8 @@ impl SqliteCheckpointer {
         Ok(this)
     }
 
-    /// Keeps at most `keep` checkpoints per thread, pruning the oldest ones in
+    /// Keeps the `keep` newest checkpoints per thread, plus the newest one of
+    /// each subgraph so interrupted runs can resume, pruning the others in
     /// the same transaction as each `put`. Values below 1 are treated as 1, so
     /// the latest checkpoint is always kept.
     pub fn with_retention(mut self, keep: usize) -> Self {
@@ -286,7 +287,10 @@ async fn prune_thread(
          WHERE thread_id = ?1 AND id NOT IN (
              SELECT id FROM sinew_checkpoints
              WHERE thread_id = ?1 ORDER BY id DESC LIMIT ?2
-         )",
+         ) AND (?2 = 0 OR id NOT IN (
+             SELECT MAX(id) FROM sinew_checkpoints
+             WHERE thread_id = ?1 GROUP BY checkpoint_ns
+         ))",
     )
     .bind(thread_id)
     .bind(keep_to_db(keep))
@@ -419,9 +423,11 @@ impl CheckpointStore for SqliteCheckpointer {
                  SELECT id FROM (
                      SELECT id, ROW_NUMBER() OVER (
                          PARTITION BY thread_id ORDER BY id DESC
-                     ) AS rn
+                     ) AS rn, ROW_NUMBER() OVER (
+                         PARTITION BY thread_id, checkpoint_ns ORDER BY id DESC
+                     ) AS ns_rn
                      FROM sinew_checkpoints
-                 ) WHERE rn > ?
+                 ) WHERE rn > ?1 AND (ns_rn > 1 OR ?1 = 0)
              )",
         )
         .bind(keep_to_db(keep))

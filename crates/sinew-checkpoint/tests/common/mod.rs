@@ -210,3 +210,101 @@ pub async fn namespaces_and_ids<S: CheckpointStore>(store: &S) {
     );
     assert_eq!(store.history("t").await.unwrap().len(), 4);
 }
+
+/// Pruning keeps the newest checkpoint of every namespace: a paused run needs
+/// the one of the root graph and the one of each subgraph.
+pub async fn pruning_keeps_every_namespace<S: CheckpointStore>(store: &S) {
+    async fn fill<S: CheckpointStore>(store: &S, thread: &str) {
+        store.put(cp(thread, 0, "a", 1)).await.unwrap();
+        store.put(cp(thread, 1, "b", 2)).await.unwrap();
+        for i in 0..5 {
+            let c = cp(thread, i, "x", 10 + i as i64).with_namespace("sub:0");
+            store.put(c).await.unwrap();
+        }
+    }
+    fill(store, "one").await;
+    fill(store, "two").await;
+    assert_eq!(store.prune("one", 2).await.unwrap(), 4);
+    assert_eq!(store.history("two").await.unwrap().len(), 7);
+    assert_eq!(store.prune_all(2).await.unwrap(), 4);
+    for thread in ["one", "two"] {
+        let root = store.history_in(thread, "").await.unwrap();
+        assert_eq!(ns(&root), vec![2]);
+        let sub = store.history_in(thread, "sub:0").await.unwrap();
+        assert_eq!(ns(&sub), vec![13, 14]);
+    }
+    assert_eq!(store.prune("one", 0).await.unwrap(), 3);
+    assert_eq!(store.prune_all(0).await.unwrap(), 3);
+    assert!(store.list_threads().await.unwrap().is_empty());
+}
+
+/// A run that stops inside a subgraph resumes: after an interrupt without
+/// repeating finished nodes, after a crash from the node of the root graph.
+/// `store` must have been built with `with_retention(1)`.
+pub async fn retention_keeps_stopped_runs<S>(store: S)
+where
+    S: CheckpointStore + Clone + 'static,
+{
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    use sinew_graph::{StateGraph, END};
+
+    let steps = Arc::new(AtomicUsize::new(0));
+    let hang = Arc::new(AtomicBool::new(false));
+    let mut inner = StateGraph::<Vec<String>>::new();
+    for i in 0..6 {
+        let steps = steps.clone();
+        inner.add_node(format!("s{i}"), move |mut s: Vec<String>| {
+            steps.fetch_add(1, Ordering::SeqCst);
+            async move {
+                s.push(format!("s{i}"));
+                Ok(s)
+            }
+        });
+        let next = if i == 5 {
+            "ask".to_string()
+        } else {
+            format!("s{}", i + 1)
+        };
+        inner.add_edge(format!("s{i}"), next);
+    }
+    let hanging = hang.clone();
+    inner.add_node_with_context("ask", move |mut s: Vec<String>, ctx| {
+        let hang = hanging.load(Ordering::SeqCst);
+        async move {
+            if hang {
+                std::future::pending::<()>().await;
+            }
+            let answer: String = ctx.interrupt(json!("continue?"))?;
+            s.push(answer);
+            Ok(s)
+        }
+    });
+    inner.add_edge("ask", END);
+    inner.set_entry_point("s0");
+
+    let mut graph = StateGraph::<Vec<String>>::new();
+    graph.add_subgraph("work", inner.compile().unwrap());
+    graph.add_edge("work", END);
+    graph.set_entry_point("work");
+    let graph = graph.compile().unwrap().with_checkpointer(store);
+    let expected = ["s0", "s1", "s2", "s3", "s4", "s5", "yes"];
+
+    let out = graph.run("paused", Some(Vec::new())).await.unwrap();
+    assert!(out.is_interrupted());
+    let out = graph.resume("paused", "yes").await.unwrap();
+    assert_eq!(*out.state(), expected);
+    assert_eq!(steps.swap(0, Ordering::SeqCst), 6);
+
+    // Dropping the run is what a killed process looks like to the store.
+    hang.store(true, Ordering::SeqCst);
+    let limit = std::time::Duration::from_secs(2);
+    let run = graph.run("crashed", Some(Vec::new()));
+    assert!(tokio::time::timeout(limit, run).await.is_err());
+    assert_eq!(steps.load(Ordering::SeqCst), 6);
+    hang.store(false, Ordering::SeqCst);
+    let out = graph.run("crashed", None).await.unwrap();
+    assert!(out.is_interrupted());
+    let out = graph.resume("crashed", "yes").await.unwrap();
+    assert_eq!(*out.state(), expected);
+}

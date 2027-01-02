@@ -143,9 +143,14 @@ policies:
 use sinew::govern::{ControlPlane, PolicyFile};
 
 let cp = ControlPlane::builder().policy_file(PolicyFile::from_path("policies.yaml")?).build();
-// Reload without restarting: replaces policies, defaults and disabled tools, re-registers agents.
+// Reload without restarting.
 cp.apply_file(PolicyFile::from_path("policies.yaml")?);
 ```
+
+A reload replaces the policies, the defaults and the tools disabled by the previous file, and registers the agents
+again. It keeps operator actions: a suspended or quarantined agent stays so unless its entry sets `status`
+(`active`, `suspended` or `quarantined`), and a tool disabled with `disable_tool` stays disabled until `enable_tool`.
+Every change of status or of disabled tools is recorded as a `ControlEvent`.
 
 Policy entries also take `agents`, `users`, `tenants`, `models`, `applies_to: tool | model` and `during`. Parsing
 is strict: unknown fields, unknown effects, a `reason` on an `allow`, `fields` outside `redact`, malformed

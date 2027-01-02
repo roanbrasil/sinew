@@ -43,12 +43,18 @@ both! {
     ordering => ordering,
     multiple_threads => multiple_threads,
     pruning => pruning,
+    pruning_keeps_every_namespace => pruning_keeps_every_namespace,
     namespaces_and_ids => namespaces_and_ids,
 }
 
 #[tokio::test]
 async fn retention_in_memory() {
     common::retention_on_put(&memory().await.with_retention(3)).await;
+}
+
+#[tokio::test]
+async fn retention_keeps_stopped_runs() {
+    common::retention_keeps_stopped_runs(memory().await.with_retention(1)).await;
 }
 
 #[tokio::test]
